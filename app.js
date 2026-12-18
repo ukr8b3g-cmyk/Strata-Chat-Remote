@@ -38,7 +38,7 @@ function button(text,i,fn) {
 }
 const session=document.querySelector('meta[name=session]').content;
 async function post(path,args={},signal) {
- if(path==='chat')args.endpoint=config.endpoint;
+ if(path==='chat'){args.endpoint=config.endpoint;args.exclusive=opts.exclusive}
  const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Session':session},body:JSON.stringify(args),signal});
  if(!r.ok)throw Error('アプリを開き直してください。');
  return r;
@@ -49,9 +49,13 @@ async function api(path,args) {
  return data;
 }
 const standardJP='原則として日本語で自然に答え、指定があればその言語を使う。外国語、固有名詞、製品名は適切な原表記を保つ。音声入力の誤変換・言い直し・省略は会話の流れから意図を推測し、明らかなら指摘せず補う。意味や重要な操作が変わり得る場合だけ短く確認する。数値・単位・コード・URL・ファイル名を勝手に変えない。途中で途切れた発話は決めつけず続きを促す。質問に直接答え、簡単な話は短く、複雑な話は整理する。毎回の挨拶や復唱を避ける。事実、推測、未確認を区別し、届いた検索結果を活用する。実行していない操作や検索を報告しない。以前の声や方言を引き継がず現在の指定に従う。';
-const defaults={...acting.defaults,earlySpeech:true,autoReadText:false,readMode:'auto',avatarWhen:'talk',avatarSize:111,avatarTop:true,avatarMinimized:true,backgroundTalk:false,talkPace:'1500',gapSeconds:1.5,talkMode:'interrupt',textMode:'queue',holdVoice:true,modelPrefs:false,monitor:false,summarize:false,keyNew:'N',keyTalk:'V',surface:'',accent:'',ttsCharacter:'miu',ttsEnding:'',ttsTone:true,ttsGender:'auto',ttsDialect:'auto',ttsAccent:'auto',voicePet:'plush',userName:'',ttsPersonality:'',ttsEngine:'cpu_balance',ttsMode:'fixed',ttsPreset:'character',ttsCustom:'',ttsStyle:'character',ttsStyleCustom:'',ttsRate:1,ttsPurgeEnabled:true,ttsPurgeSeconds:30,voiceEngine:'haas',voiceTerms:'コーデックス → Codex\nコデックス → Codex\nストラタ → Strata\nコンフィユーアイ → ComfyUI\nコンフィーユーアイ → ComfyUI\nフォージ → Forge',webDefault:'off',system:standardJP,temp:0.7,top:0.9,limit:0,startup:'remember',tray:true,closeTray:true,turns:-1,fontSize:0,wide:false,showStats:true,expandThought:false,autoName:true,light:false,ctrl:false,effort:'none'};
+const defaults={...acting.defaults,earlySpeech:true,autoReadText:false,readMode:'auto',avatarWhen:'talk',avatarSize:111,avatarTop:true,avatarMinimized:true,backgroundTalk:false,talkPace:'1500',gapSeconds:1.5,talkMode:'interrupt',textMode:'queue',holdVoice:true,modelPrefs:true,exclusive:true,samplingAuto:true,topK:0,monitor:false,summarize:false,keyNew:'N',keyTalk:'V',surface:'',accent:'',ttsCharacter:'miu',ttsEnding:'',ttsTone:true,ttsGender:'auto',ttsDialect:'auto',ttsAccent:'auto',voicePet:'plush',userName:'',ttsPersonality:'',ttsEngine:'cpu_balance',ttsMode:'fixed',ttsPreset:'character',ttsCustom:'',ttsStyle:'character',ttsStyleCustom:'',ttsRate:1,ttsPurgeEnabled:true,ttsPurgeSeconds:30,voiceEngine:'haas15_q4',transcriptMode:'verbatim',boostTerms:false,voiceTerms:'コーデックス → Codex\nコデックス → Codex\nストラタ → Strata\nコンフィユーアイ → ComfyUI\nコンフィーユーアイ → ComfyUI\nフォージ → Forge',webDefault:'off',system:standardJP,temp:0.7,top:0.9,limit:0,startup:'remember',tray:true,closeTray:true,turns:-1,fontSize:0,wide:false,showStats:true,expandThought:false,autoName:true,light:false,ctrl:false,effort:'none'};
 const savedPrefs=JSON.parse(localStorage.getItem('prefs')||'{}');
 let opts={...defaults,...savedPrefs};
+if(!('samplingAuto' in savedPrefs)){
+ opts.modelPrefs=true;
+ opts.samplingAuto=opts.temp===defaults.temp&&opts.top===defaults.top;
+}
 // Keep existing opt-outs when migrating from the old skin picker.
 opts.voicePet=savedPrefs.voicePet==='off'?'off':'plush';
 delete opts.beretDefault;
@@ -109,7 +113,7 @@ function apply(){
  syncEffort();
  localStorage.setItem('prefs',JSON.stringify(opts));
 }
-const numbers=['temp','top','turns','fontSize'];
+const numbers=['temp','top','topK','turns','fontSize'];
 const outputSizes=[512,1024,2048,4096,8192,16384,32768,65536,131072,262144];
 function tokenSize(n){return n%1024===0?(n/1024)+'K':n.toLocaleString('ja-JP')}
 for(const n of outputSizes)$('limit').add(new Option(tokenSize(n),n),$('limit').lastElementChild);
@@ -128,14 +132,69 @@ function outputInfo(){
 $('limit').onchange=()=>{outputInfo();if($('limit').value==='custom')$('customLimit').focus()};
 $('customLimit').oninput=outputInfo;
 const checks=['tray','closeTray','avatarMinimized','backgroundTalk','light','ctrl','autoName','wide','showStats','expandThought'];
-const presets={standard:[defaults.temp,defaults.top],precise:[0.2,0.85],creative:[1,0.95]};
-function matchPreset(){
- $('preset').value=Object.keys(presets).find(k=>presets[k][0]===$('temp').valueAsNumber&&presets[k][1]===$('top').valueAsNumber)||'';
+const presets={standard:[defaults.temp,defaults.top,0],precise:[0.2,0.85,0],creative:[1,0.95,0]};
+function modelSampling(id,effort,visual=false){
+ const name=id.toLowerCase().replace(/[_ /:]+/g,'-');
+ const thinking=effort!=='none'&&(!usingLM()||!!lmReasoning[id]?.length);
+ const q35=/(?:^|-)qwen-?3[.-]5-(0[.-]8|2|4|9|27|35)b\b/.exec(name);
+ const q3=/(?:^|-)qwen-?3-(0[.-]6|1[.-]7|4|8|14|32|30|235)b\b/.exec(name);
+ const rule=(label,temp,top,topK,repeat)=>({label,temp,top,topK,repeat});
+ const qwen=(label,on,values)=>rule(label+(on?'・思考オン':'・思考オフ'),...values);
+ const fallback=()=>rule('Strata Chat の標準値',defaults.temp,defaults.top,0);
+ if(/(?:^|-)(?:base|embedding|reranker|coder|audio|vl)(?:-|$)/.test(name))return fallback();
+ if(/(?:^|-)lfm-?3-1[.-]7b\b/.test(name))return rule('LFM3-1.7B・会話向け',.1,1,50,1.1);
+ if(/(?:^|-)lfm-?2[.-]5-1[.-]2b\b/.test(name)&&!name.includes('thinking'))
+  return rule('LFM2.5-1.2B Instruct',.1,1,50,1.05);
+ if(q35){
+  const size=q35[1].replace('-','.');
+  const small=size==='0.8'||size==='2';
+  const values=small?(thinking?[visual ? .6 : 1,.95,20]:visual?[.7,.8,20]:[1,1,20]):thinking?[1,.95,20]:[.7,.8,20];
+  return qwen('Qwen3.5 '+size+'B'+(size==='35'?'-A3B':''),thinking,values);
+ }
+ if(/(?:^|-)qwen-?3[.-]8-27b\b/.test(name))
+  return qwen('Qwen3.8 27B',thinking,thinking?[1,.95,20]:[.7,.8,20]);
+ if(/(?:^|-)qwen-?4-35b-a3b\b/.test(name))
+  return qwen('Qwen4 35B-A3B',thinking,thinking?[1,.95,20]:[.7,.8,20]);
+ if(q3){
+  const on=name.includes('-thinking')||(!name.includes('-instruct')&&thinking);
+  return qwen('Qwen3 '+q3[1].replace('-','.')+'B',on,on?[.6,.95,20]:[.7,.8,20]);
+ }
+ if(/(?:^|-)gemma-?4(?:[.-]|$)/.test(name))return rule('Gemma 4 系の参考値',1,.95,64);
+ return fallback();
 }
-$('temp').oninput=$('top').oninput=matchPreset;
+function samplingFor(o,id,visual=false){
+ const {temp,top,topK}=o.samplingAuto?modelSampling(id,o.effort,visual):o;
+ return {temp,top,topK};
+}
+function matchPreset(auto=false){
+ const id=$('model').value;
+ $('topK').max=usingLM()?10000:64;
+ if(auto){
+  const rule=modelSampling(id,$('configEffort').value);
+  for(const key of ['temp','top','topK'])$(key).value=rule[key];
+  $('preset').value='auto';
+  const repeat=rule.repeat&&usingLM()?'・繰り返しペナルティ '+rule.repeat:'';
+  const visual=/^Qwen3\.5 (0\.8|2)B/.test(rule.label)?'画像付きのときは画像用の値を使います。':'';
+  $('samplingHint').textContent=rule.label+repeat+'。数値を編集すると手動になります。'+visual;
+ }else{
+  $('preset').value=Object.keys(presets).find(k=>presets[k].every((v,i)=>v===$(['temp','top','topK'][i]).valueAsNumber))||'';
+  $('samplingHint').textContent='手動設定。Top K は 0 でサーバーに任せます。';
+ }
+}
+$('restoreAuto').onclick=()=>matchPreset(true);
+$('restoreSampling').onclick=()=>{
+ $('configEffort').value=defaults.effort;
+ $('limit').value=String(defaults.limit);$('customLimit').value='';outputInfo();
+ $('preset').value='standard';$('preset').onchange();
+ $('samplingHint').textContent='初期値に戻しました。思考はオフ、最大出力は自動です。「保存」でこの値に固定します。';
+};
+for(const k of ['temp','top','topK'])$(k).oninput=()=>matchPreset(false);
+$('configEffort').addEventListener('change',()=>{if($('preset').value==='auto')matchPreset(true)});
 $('preset').onchange=()=>{
- const values=presets[$('preset').value];
- if(values)[$('temp').value,$('top').value]=values;
+ const v=$('preset').value;
+ if(v==='auto')return matchPreset(true);
+ if(presets[v])[$('temp').value,$('top').value,$('topK').value]=presets[v];
+ $('samplingHint').textContent='手動設定。Top K は 0 でサーバーに任せます。';
 };
 function fill(o){
  $('configEffort').value=o.effort;
@@ -144,7 +203,8 @@ function fill(o){
  $('limit').value=!o.limit||outputSizes.includes(o.limit)?String(o.limit):'custom';
  $('customLimit').value=o.limit||'';
  outputInfo();
- for(const k of [...numbers,'system','startup','voiceEngine','voiceTerms','ttsCharacter','ttsEnding','ttsGender','ttsDialect','ttsAccent','userName','ttsPersonality','ttsEngine','ttsMode','ttsPreset','ttsCustom','ttsStyle','ttsStyleCustom','ttsRate']) $(k).value=o[k];
+ for(const k of [...numbers,'system','startup','voiceEngine','transcriptMode','voiceTerms','ttsCharacter','ttsEnding','ttsGender','ttsDialect','ttsAccent','userName','ttsPersonality','ttsEngine','ttsMode','ttsPreset','ttsCustom','ttsStyle','ttsStyleCustom','ttsRate']) $(k).value=o[k];
+ $('boostTerms').checked=o.boostTerms;showHaasOptions();
  const launch=$('autoLaunch');
  launch.disabled=!config?.desktop||typeof config.autoLaunch!=='boolean';
  launch.checked=o!==defaults&&config?.autoLaunch===true;
@@ -157,10 +217,10 @@ function fill(o){
  $('ttsPurgeSeconds').value=o.ttsPurgeSeconds;
  showTtsPurge();
  for(const k of checks)$(k).checked=o[k];
- matchPreset();
+ matchPreset(o.samplingAuto);
 }
-$('effort').onchange=()=>{opts.effort=$('effort').value;desk.rememberModel();apply()};
-$('prefs').onclick=()=>{fill(opts);window.voiceDrafts?.restore(opts.ttsCharacter);showVoiceCustom();$('settings').showModal();void refreshEngine();$('params').querySelector('.fields').scrollTop=0};
+$('effort').onchange=()=>{opts.effort=$('effort').value;Object.assign(opts,samplingFor(opts,$('model').value));desk.rememberModel();apply()};
+$('prefs').onclick=()=>{fill(opts);window.voiceDrafts?.restore(opts.ttsCharacter);showVoiceCustom();$('settings').showModal();settingsPages.open();void refreshEngine()};
 let resetVoiceLength=false;
 $('settings').addEventListener('close',()=>{resetVoiceLength=false;if(speech?.index===-1)endSpeech()});
  $('reset').onclick=()=>{fill(defaults);resetVoiceLength=true};
@@ -186,7 +246,7 @@ $('params').onsubmit=async e=>{
  if(!purge.enabled)purge.seconds=opts.ttsPurgeSeconds;
  if(config.tts){
   try{await api('tts-purge',purge);}
-  catch(error){$('ttsStatus').textContent=message(error);return;}
+  catch(error){$('ttsStatus').textContent=message(error);settingsPages.reveal($('ttsStatus'));return;}
  }
  if(config.desktop){
   try{
@@ -194,14 +254,17 @@ $('params').onsubmit=async e=>{
    if('autoLaunch' in windowPrefs)config.autoLaunch=windowPrefs.autoLaunch;
   }catch(error){
    const field=$('launchError');field.textContent=message(error);field.hidden=false;
-   field.scrollIntoView({block:'center'});return;
+   settingsPages.reveal(field);return;
   }
  }
  opts.ttsPurgeEnabled=purge.enabled;opts.ttsPurgeSeconds=purge.seconds;
  opts.startup=windowPrefs.startup;opts.limit=outputValue();
+ opts.samplingAuto=$('preset').value==='auto';
  for(const k of numbers)opts[k]=Number($(k).value);
  opts.voiceTerms=$('voiceTerms').value;Object.assign(opts,acting.read());
  opts.voiceEngine=$('voiceEngine').value;
+ opts.transcriptMode=$('transcriptMode').value;
+ opts.boostTerms=$('boostTerms').checked;
  opts.avatarWhen=$('avatarWhen').value;opts.voicePet=$('voicePet').checked?'plush':'off';if(config.desktop&&opts.avatarSize!==+$('avatarSize').value)await api('avatar-size',{size:+$('avatarSize').value});opts.avatarSize=+$('avatarSize').value;opts.avatarTop=$('avatarTop').checked;opts.readMode=$('readMode').value;
  opts.userName=$('userName').value.trim();
  if(speech&&Object.entries(speechOptions()).some(([k,v])=>k!=='ttsRate'&&v!==opts[k]))endSpeech();
@@ -218,7 +281,110 @@ for(const b of document.querySelectorAll('[data-close]')) b.onclick=()=>b.closes
 function modelName(id){
  return id?id.replace(/^qwen3\.5-([24])b$/i,'Qwen3.5 $1B').replace(/^qwen4-35b-a3b-/i,'Qwen4 35B-A3B · ').replace(/compact$/i,'Compact').replace(/gsq-rco-iq([23])_(xxs|s)/i,(_,n,x)=>'GSQ-RCO-IQ'+n+'_'+x.toUpperCase()):'Strata';
 }
-let lmReasoning={};
+let lmReasoning={},lmLive=new Set();
+const lmDefaults={context_length:8192,eval_batch_size:512};
+function lmConfigKey(id,name=config.endpoint,port=config.port,host=config.profiles[name].host){return 'load:'+modelKey(name,port,host)+':'+id}
+function storedLoad(id){return JSON.parse(localStorage.getItem(lmConfigKey(id))||'null')}
+function showLoadSettings(id,o=storedLoad(id)||lmDefaults){
+ $('lmContext').value=o.context_length||'';
+ $('lmBatch').value=o.eval_batch_size||'';
+ for(const [k,field] of [['flash_attention','lmFlash'],['offload_kv_cache_to_gpu','lmKV']])
+  $(field).value=k in o?(o[k]?'on':'off'):'';
+ const loaded=lmLive.has(id),current=contexts[id];
+ $('lmLoad').disabled=$('lmReset').disabled=!id||switching;
+ $('lmLoad').replaceChildren(icon(loaded?'retry':'cube'),loaded?'モデルを再読み込み':'モデルを読み込む');
+ $('lmLoadHint').textContent=!id?'モデルを選んでください。':loaded?'設定を保存し、このモデルを一度停止して読み込み直します。':'読み込み時に、このモデルの設定を保存します。';
+ $('modelId').textContent=id+(current?'　現在 '+current.toLocaleString()+' トークン':'');
+}
+$('lmInfo').onchange=()=>{$('modelActionStatus').textContent=''};
+$('lmReset').onclick=()=>{
+ showLoadSettings($('model').value,lmDefaults);
+ $('modelActionStatus').dataset.state='draft';
+ $('modelActionStatus').textContent='読み込み設定を初期値に戻しました。まだ保存していません。';
+};
+function readLoadSettings(){
+ const o={};
+ for(const [k,field] of [['context_length','lmContext'],['eval_batch_size','lmBatch']])
+  if($(field).value)o[k]=Number($(field).value);
+ for(const [k,field] of [['flash_attention','lmFlash'],['offload_kv_cache_to_gpu','lmKV']])
+  if($(field).value)o[k]=$(field).value==='on';
+ return o;
+}
+async function modelAction(action,model,other={}){
+ const args={endpoint:config.endpoint,host:config.host,port:config.port,action,model,exclusive:opts.exclusive,...other};
+ let result=await api('model-action',args);
+ if(result.confirm){
+  const names=result.confirm.map(([n,m,i])=>endpointLabels[n]+'　'+modelName(m)+(i!==m&&n!=='strata'?' ('+i+')':''));
+  if(!confirm('次のモデルをメモリから解放しますか？\n'+names.join('\n')+'\n他のアプリで使用中の場合はキャンセルしてください。'))throw Object.assign(Error('解放をキャンセルしました。'),{cancelled:true});
+  result=await api('model-action',{...args,approved:result.confirm});
+ }
+ return result;
+}
+function sameServer(name,host){
+ return !!(opts.exclusive&&config.paired&&name!==config.endpoint&&
+  (name==='strata'||config.endpoint==='strata')&&host&&host===config.host);
+}
+async function saveConnection(args){
+ const name=args.endpoint;
+ if(opts.exclusive&&config.paired&&name!==config.endpoint&&(name==='strata'||config.endpoint==='strata')){
+  const preview=await api('verify',{...args,save:false});
+  const {host,port}=preview;
+  if(sameServer(name,host)&&(name!=='strata'||preview.paired)){
+   const model=preview.model||localStorage.getItem(modelKey(name,port,host));
+   const options=name!=='strata'?(JSON.parse(localStorage.getItem(lmConfigKey(model,name,port,host))||'null')||lmDefaults):{};
+   await modelAction('prepare',model,{from:config.endpoint,endpoint:name,host,port,key:args.key,options});
+   args.model=model;
+  }
+ }
+ return api('verify',{...args,save:true});
+}
+function residents(data){
+ $('residents').replaceChildren();
+ const pairs=Object.entries(data.instances||{});
+ $('unloadHint').hidden=!pairs.length;
+ for(const [key,value] of pairs){
+  const [id,iid]=usingLM()?[value,key]:[key,value];
+  const row=node('div','row'),b=node('button','','アンロード');
+  b.disabled=!!data.busy||(!usingLM()&&data.live?.length>1);
+  b.onclick=()=>operate('unload',id,{instance:iid},b);
+  row.append(node('span','',modelName(id)+(usingLM()&&iid!==id?' · '+iid:'')),b);
+  $('residents').append(row);
+ }
+ if(!pairs.length)$('residents').textContent=!usingLM()&&!data.instances?
+  'アンロードには Strata を動かすPCの補助アプリを更新してください。':
+  data.live?.length?'読み込み状態を確認できません。一覧を更新してください。':'読み込み済みのモデルはありません。';
+}
+async function operate(action,id,extra,trigger=$('lmLoad')){
+ if(!id||$('reloadModels').disabled||switching||job||mediaBusy||remotePending||changingServer)return;
+ const note=$('modelActionStatus'),caption=Array.from(trigger.childNodes);
+ let cancelled=false;
+ trigger.setAttribute('aria-busy','true');
+ trigger.textContent=action==='load'?'読み込み中…':'解放中…';
+ note.dataset.state='busy';
+ switching=true;lockHeader();
+ const buttons=Array.from($('picker').querySelectorAll('button,select,input')).filter(b=>!b.disabled);
+ buttons.forEach(b=>b.disabled=true);
+ note.textContent=action==='load'?'メモリを確認して読み込んでいます…':'解放しています…';
+ try{
+  await modelAction(action,id,extra);
+  if(action==='load')localStorage.setItem(lmConfigKey(id),JSON.stringify(extra.options));
+  note.dataset.state='success';
+  note.textContent=action==='load'?'設定を保存し、読み込みました。':'モデルを解放しました。';
+ }catch(e){
+  cancelled=!!e.cancelled;
+  note.dataset.state=cancelled?'draft':'error';
+  note.textContent=message(e);
+ }finally{
+  trigger.removeAttribute('aria-busy');trigger.replaceChildren(...caption);
+  buttons.forEach(b=>b.disabled=false);switching=false;lockHeader();
+  if(!cancelled)refreshPicker();
+ }
+}
+$('lmLoad').onclick=()=>operate('load',$('model').value,{options:readLoadSettings()});
+async function ensureLM(id){
+ const options=storedLoad(id);
+ if(opts.exclusive||options)await modelAction('prepare',id,{options:options||{}});
+}
 const endpointLabels={'strata':'Strata','lm-local':'LM Studio（このPC）','lm-lan':'LM Studio（セカンドPC）'};
 function usingLM(){return config?.endpoint?.startsWith('lm-')}
 function updateStrataLabel(){
@@ -243,10 +409,15 @@ function displayModel(){
  $('chooseModel').title=menu.value||'モデルを選択';
  $('chooseModel').setAttribute('aria-label','モデルを選択 '+$('modelLabel').textContent);
  $('modelId').textContent=menu.value;
+ if(usingLM())showLoadSettings(menu.value);
  syncEffort();
  if($('settings').open)outputInfo();
 }
 function setModels(data){
+ if(usingLM()){
+  lmLive=new Set([...(data.live||[]),...Object.values(data.instances||{})]);
+  residents(data);
+ }
  contexts=data.contexts||{};
  lmReasoning=data.reasoning||{};
  const menu=$('model');
@@ -254,9 +425,10 @@ function setModels(data){
  menu.value=data.model;
  menu.disabled=!!job;
  displayModel();
- $('modelInfo').textContent=usingLM()?endpointLabels[config.endpoint]+' · '+menu.length+'件から選択できます。':menu.length===1?'配信中のモデルは1件です。':menu.length+'件のモデルから選べます。次の送信から適用します。';
+ $('modelInfo').textContent=!menu.length?'モデルを読み込んでください。':usingLM()?endpointLabels[config.endpoint]+' · '+menu.length+'件から選択できます。':menu.length===1?'配信中のモデルは1件です。':menu.length+'件のモデルから選べます。次の送信から適用します。';
 }
 $('model').onchange=()=>{
+ $('modelActionStatus').textContent='';
  localStorage.setItem(modelKey(),$('model').value);
  displayModel();
 };
@@ -284,7 +456,7 @@ function activateConnection(data){
  Object.assign(config,{saved:true,port:data.port,host:data.profiles[endpoint].host,endpoint,profiles:data.profiles});
  if(endpoint==='strata')config.paired=data.paired;
  setModels(data);
- localStorage.setItem(modelKey(),data.model);
+ if(data.model)localStorage.setItem(modelKey(),data.model);
  status('接続済み',true);notice();
 }
 async function changeServer(endpoint){
@@ -296,9 +468,9 @@ async function changeServer(endpoint){
  $('reloadModels').disabled=false;
  $('model').disabled=!$('model').options.length;
  changingServer=true;lockHeader();
- $('state').textContent='接続中…';$('signal').classList.add('pending');
+ $('state').textContent=sameServer(endpoint,profile.host)?'切り替え中…':'接続中…';$('signal').classList.add('pending');
  try{
-  const data=await api('verify',{endpoint,port:profile.port,model:localStorage.getItem(modelKey(endpoint,profile.port)),save:true});
+  const data=await saveConnection({endpoint,port:profile.port,model:localStorage.getItem(modelKey(endpoint,profile.port))});
   activateConnection(data);
  }catch(error){
   $('state').textContent=previous;
@@ -333,7 +505,7 @@ function fillModelMenu(){
   return row;
  }));
  if(!menu.length)$('quickModels').append(node('p','',config.saved?'モデルがありません。一覧を更新してください。':'接続先を設定してください。'));
- $('modelSettings').textContent=usingLM()?'モデルの詳細・一覧更新':'モデルの読み込み・設定';
+ $('modelSettings').textContent=usingLM()?'モデルの読み込み・解放':'モデルの読み込み・設定';
  $('modelSettings').prepend(icon('sliders'));
 }
 function mountMenu(triggerId,menuId,fill){
@@ -379,11 +551,13 @@ mountMenu('connection','serverMenu',fillServerMenu);
 mountMenu('chooseModel','modelMenu',fillModelMenu);
 $('modelSettings').onclick=()=>{
  if(!config?.saved)return network();
+ $('modelActionStatus').textContent='';
  $('picker').showModal();
  refreshPicker();
 };
 let switching=false,remotePending=false;
 function pairView(){
+ $('resident').hidden=!config.paired;
  $('loadInfo').hidden=true;
  $('pairPanel').hidden=!!config.paired;
  $('installedPanel').hidden=!config.paired;
@@ -422,6 +596,7 @@ function showLoadInfo(data){
 }
 let installedDrafts;
 function installedList(data){
+ residents(data);
  installedDrafts=data.drafting;
  showLoadInfo(data);
  const menu=$('installed');
@@ -443,7 +618,7 @@ function installedList(data){
   draft.onchange=()=>{
    const same=data.live.includes(menu.value);
    const change=(!!draft.value&&draft.value!==current)||!!pictureChange();
-   $('loadInstalled').textContent=same?'設定を変更して再読み込み':'読み込んで切り替え';
+   $('loadInstalled').textContent=same?(change?'モデルを再読み込み':'読み込み済み（変更なし）'):'読み込んで切り替え';
    $('loadInstalled').disabled=remotePending||data.busy||data.live.length>1||!menu.value||(same&&!change);
    $('draftHint').textContent=!data.drafting?'先読みの変更にはStrata側の StrataModelSwitch.exe の更新が必要です。':
     !settings?'このモデルの先読み設定は利用できません。':
@@ -457,6 +632,7 @@ function installedList(data){
 async function listInstalled(key=''){
  if(remotePending)return;
  remoteLock(true);
+ $('residents').replaceChildren();$('unloadHint').hidden=true;
  $('remoteStatus').textContent='ダウンロード済みのモデルを確認中…';
  try{
   const data=await api('switch-list',{key});
@@ -464,11 +640,13 @@ async function listInstalled(key=''){
   remoteLock(false);installedList(data);
  }catch(e){
   remoteLock(false);$('loadInstalled').disabled=true;
+  $('residents').textContent='読み込み状態を確認できません。';$('unloadHint').hidden=true;
   $('remoteStatus').textContent=message(e);
  }
 }
 function refreshPicker(){
  if(switching)return;
+ $('resident').hidden=!usingLM()&&!config.paired;
  $('strataControls').hidden=!!usingLM();
  $('lmInfo').hidden=!usingLM();
  $('modelCaption').textContent=usingLM()?'ダウンロード済みのモデル':'配信中のモデル';
@@ -516,13 +694,14 @@ $('loadInstalled').onclick=async()=>{
  if(!$('picker').open||job||remotePending||id!==$('installed').value||choice!==$('draftMode').value||picture!==pictureChange())return;
  $('loadInstalled').scrollIntoView({block:'nearest'});
  switching=true;lockHeader();remoteLock(true);
+ $('loadInstalled').setAttribute('aria-busy','true');
  const controls=$('picker').querySelectorAll('[data-close],#reloadModels,#model');
  for(const b of controls)b.disabled=true;
  const report=$('remoteStatus');
  report.textContent='切り替えをリクエストしています…';
  let result;
  try{
-  await api('switch-load',{id:loadId});
+  await modelAction('load',id,{id:loadId});
   report.textContent='モデルを読み込んでいます…';status('読み込み中');
   const until=Date.now()+330000;
   while(Date.now()<until){
@@ -531,7 +710,7 @@ $('loadInstalled').onclick=async()=>{
    if(result.live.includes(id)&&!result.busy){
     const data=await api('verify',{model:id});
     if(!data.models.includes(id)&&data.models.length!==1)throw Error('配信モデルを特定できません。一覧を更新してください。');
-    setModels(data);localStorage.setItem(modelKey(),data.model);
+    setModels(data);if(data.model)localStorage.setItem(modelKey(),data.model);
     status('接続済み',true);notice();
     remoteLock(false);installedList(result);
     report.textContent=draft&&result.drafting?.[id]?.current!==draft?'読み込み後の先読み設定が指定と一致しません。Strataで確認してください。':modelName(data.model)+' に切り替えました。';
@@ -547,6 +726,7 @@ $('loadInstalled').onclick=async()=>{
   report.textContent=message(e);await refreshModels();
  }finally{
   switching=false;lockHeader();
+  $('loadInstalled').removeAttribute('aria-busy');
   for(const b of controls)b.disabled=false;
   $('model').disabled=!$('model').options.length;
  }
@@ -556,12 +736,17 @@ async function refreshModels(){
  if(job||!config?.saved||$('reloadModels').disabled)return;
  const port=config.port,endpoint=config.endpoint,version=++refreshVersion;
  $('refresh').disabled=$('reloadModels').disabled=$('model').disabled=true;
+ if(usingLM()){
+  $('lmLoad').disabled=$('lmReset').disabled=true;
+  $('residents').replaceChildren();$('unloadHint').hidden=true;
+ }
  $('modelInfo').textContent='モデル一覧を確認しています…';
  try{
   const data=await api('verify',{endpoint,model:localStorage.getItem(modelKey())||$('model').value});
   if(version===refreshVersion&&!job&&!changingServer&&config.saved&&config.port===port&&config.endpoint===endpoint){setModels(data);status('接続済み',true);notice()}
  }catch(e){if(version===refreshVersion&&!job&&!changingServer&&config.saved&&config.port===port&&config.endpoint===endpoint){
   $('model').replaceChildren();displayModel();
+  if(usingLM())$('residents').textContent='読み込み状態を確認できません。';
   $('modelInfo').textContent=message(e);status('未接続');notice(message(e));
  }}
  finally{
@@ -617,7 +802,8 @@ async function verify(save){
  try{
   const endpoint=$('endpoint').value,port=Number($('port').value);
   const host=$('address').value.trim();
-  const r=await api('verify',{endpoint,port,host,key:$('secret').value,model:localStorage.getItem(modelKey(endpoint,port,host)),save});
+  const args={endpoint,port,host,key:$('secret').value,model:localStorage.getItem(modelKey(endpoint,port,host))};
+  const r=await (save?saveConnection(args):api('verify',args));
   if(save){
    activateConnection(r);
    $('network').close();notice();$('prompt').focus();
@@ -1626,6 +1812,7 @@ async function refreshEngine(){
 document.addEventListener('visibilitychange',refreshEngine);
 $('ttsEngine').addEventListener('change',refreshEngine);
 function showVoiceCustom(){
+ $('selectedVoice').textContent=$('ttsCharacter').selectedOptions[0]?.textContent||'声を選択';
  $('modeHint').textContent=$('ttsMode').value==='direct'?'音質優先は声の説明から直接読み上げます。文ごとに声が変わることがあります。':'声の固定優先は合成した見本を繰り返し使います。声を指定しない場合はエンジンに任せます。';
  $('cpuHint').hidden=!$('ttsEngine').value.startsWith('cpu_');
  $('ttsCustom').setCustomValidity('');$('ttsStyleCustom').setCustomValidity('');
@@ -1806,6 +1993,17 @@ async function send(retry=false,voiceTurn=null){
  const images=retry||voiceTurn?[]:draftImages().slice();
  let text=composed.trim()||(images.length?'この画像の内容を説明してください。':'');
  if(!retry&&!text)return $('prompt').focus();
+ if(!$('model').value)return $('modelSettings').click();
+ if(usingLM()){
+  const before=current;
+  switching=true;lockHeader();
+  try{
+   await ensureLM($('model').value);
+   if(before!==current||(!voiceTurn&&!retry&&(composed!==$('prompt').value||images.length!==draftImages().length)))return;
+  }
+  catch(e){notice(message(e));return}
+  finally{switching=false;lockHeader();$('lmLoad').disabled=!$('model').value}
+ }
  notice();follow=true;
  const id=crypto.randomUUID(),controller=new AbortController();
  job={id,controller,voiceOwner:voiceTurn?.owner};busy(true);
@@ -1883,7 +2081,8 @@ async function send(retry=false,voiceTurn=null){
   const el=$('messages').lastElementChild,info=el.querySelector('.tools'),body=el.querySelector('.text'),think=el.querySelector('details');
   const start=performance.now();let first=0,usage,reason,prefix='';
   if(query)info.textContent=Array.isArray(query)||/^https?:\/\//i.test(query)?'URLを読み込み中…':'Webを検索中…';
-  const r=await post('chat',{job:id,model:answer.model,messages,web:extraSearch?{urls:query,search:true}:query,temperature:opts.temp,top_p:opts.top,max_tokens:config.autoOutput?opts.limit:(opts.limit||16384),reasoning_effort:opts.effort},controller.signal);
+  const sample=opts.samplingAuto?modelSampling(answer.model,opts.effort,messages.some(m=>m.images?.length)):opts;
+  const r=await post('chat',{job:id,model:answer.model,messages,web:extraSearch?{urls:query,search:true}:query,temperature:sample.temp,top_p:sample.top,top_k:sample.topK,repeat_penalty:usingLM()&&opts.samplingAuto?sample.repeat:undefined,max_tokens:config.autoOutput?opts.limit:(opts.limit||16384),reasoning_effort:opts.effort},controller.signal);
   let frame=0,textDelta='',thoughtDelta='';
   function flush(){
    frame=0;
@@ -1975,6 +2174,7 @@ $('prompt').onkeydown=e=>{
 };
 async function start(){
  apply();config=await api('init');
+ selectAvailableASR(config.asrInstalled);
  if(config.miuReady===false){
   try{await referenceVoices.prepareMiu();config.miuReady=true}
   catch{notice('ミューの音声を準備できません。アプリを開き直すか、別の声を選んでください。')}

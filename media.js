@@ -83,9 +83,33 @@ function terms(value){
  }
  return entries;
 }
+function showHaasOptions(){
+ $('haasGpuNote').hidden=$('voiceEngine').value!=='haas15_q8_gpu';
+ $('haasOptions').hidden=!$('voiceEngine').value.startsWith('haas15_');
+}
+$('voiceEngine').addEventListener('change',showHaasOptions);
+function keywordHeader(entries){
+ const words=new Map();
+ for(const [reading,word] of entries){
+  if(/[=,\r\0]/.test(word+reading))continue; // reserved by speech.cpp, still replaced after ASR
+  if(!words.has(word))words.set(word,[]);
+  words.get(word).push(reading);
+ }
+ const list=Array.from(words,([word,readings])=>word+'='+readings.join(',')).join('\n');
+ if(!list)return '';
+ const bytes=new TextEncoder().encode(list);
+ if(bytes.length>32768)throw Error('認識時に使える辞書は32 KBまでです。登録語を減らすか、認識時の辞書をオフにしてください。');
+ return btoa(String.fromCharCode(...bytes));
+}
+$('boostTerms').onchange=()=> $('voiceTerms').setCustomValidity('');
+$('voiceEngine').addEventListener('change',()=> $('voiceTerms').setCustomValidity(''));
 function checkTerms(){
  const field=$('voiceTerms');
- try{terms(field.value);return true}
+ try{
+  const entries=terms(field.value);
+  if(!$('haasOptions').hidden&&$('boostTerms').checked)keywordHeader(entries);
+  return true
+ }
  catch(e){field.setCustomValidity(e.message);field.reportValidity();return false}
 }
 $('voiceTerms').oninput=()=> $('voiceTerms').setCustomValidity('');
@@ -103,7 +127,7 @@ function insertVoice(raw,text,start,end){
  inputDraft();
  voiceEdit={raw,text,start,draft:field.value,chat:draftKey()};
  $('voiceTools').hidden=false;
- $('voiceLabel').textContent=opts.voiceEngine==='haas'?'Haas':'Whisper';
+ $('voiceLabel').textContent=({haas:'Haas',haas15_q8:'Haas v1.5 CPU Q8',haas15_q8_gpu:'Haas v1.5 GPU Q8',haas15_q4:'Haas v1.5 Q4'})[opts.voiceEngine]||'Whisper';
  $('undoVoice').hidden=raw===text;
 }
 function reviseVoice(text){
@@ -156,12 +180,19 @@ $('voiceAI').onclick=async()=>{
   field.readOnly=$('voiceApply').disabled=$('voiceAI').disabled=false;
  }
 };
-async function extract(kind,blob,signal){
+async function extract(kind,blob,signal,turn=null){
  if(kind==='audio'&&!config?.voiceEngines&&opts.voiceEngine==='haas')throw Error('Haasを使うにはStrata Chatを閉じて3分後に起動し直してください。');
- const r=await fetch('/'+kind,{method:'POST',headers:{'X-Session':session,'X-Voice-Engine':opts.voiceEngine,'Content-Type':'application/octet-stream'},body:blob,signal});
+ const headers={'X-Session':session,'X-Voice-Engine':opts.voiceEngine,'Content-Type':'application/octet-stream'};
+ if(kind==='audio'&&opts.voiceEngine.startsWith('haas15_')){
+  headers['X-Transcript-Mode']=opts.transcriptMode;
+  if(opts.boostTerms)headers['X-Voice-Keywords']=keywordHeader(terms(opts.voiceTerms));
+  if(turn)headers['X-Voice-Turn']='1';
+ }
+ const r=await fetch('/'+kind,{method:'POST',headers,body:blob,signal});
  if(!r.ok)throw Error('読み取り機能を起動できません。アプリを開き直してください。');
  const result=await r.json();
  if(result.error)throw Error(result.error);
+ if(turn)turn.tail=result.tail??result.text;
  return result.text;
 }
 async function filesIn(files){

@@ -24,7 +24,7 @@ let browser;
   await p.screenshot({path:(process.env.TEST_UI_DIR||'build')+'/connection-en-'+width+'.png'});
   await p.click('#setupLang');
   await p.click('#useHere');await p.screenshot({path:(process.env.TEST_UI_DIR||'build')+'/connection-'+width+'.png'});
-  await p.click('#openPacks');await p.waitForFunction(()=>$('packList').children.length===5);
+  await p.click('#openPacks');await p.waitForFunction(()=>$('packList').children.length===7);
   await p.click('#diagnose');await p.waitForFunction(()=>!$('copyDiag').disabled);
   assert.match(await p.innerText('#diagnostic'),/Strata API  接続済み/);
   await p.screenshot({path:(process.env.TEST_UI_DIR||'build')+'/components-'+width+'.png'});

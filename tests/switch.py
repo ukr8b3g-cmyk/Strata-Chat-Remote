@@ -19,6 +19,9 @@ class Handler(BaseHTTPRequestHandler):
             compact,dict(model='other',ready=True,**profile),
             dict(model='pending',ready=False)]),catalog=catalog,jobs=[],instances=instances)).encode())
     def do_POST(self):
+        if self.path=='/api/native/instances/c/unload':
+            received.append('unload-c')
+            self.send_response(200);self.end_headers();self.wfile.write(b'{}');return
         assert self.path=='/api/native/operations'
         received.append(json.loads(self.rfile.read(int(self.headers['content-length']))))
         self.send_response(202);self.end_headers();self.wfile.write(b'{"id":"test"}')
@@ -97,7 +100,19 @@ with HTTPServer(('127.0.0.1',49379),Handler) as server:
             report=call('list')
             assert report['actual']['compact']['context']==65536
             assert report['reference']['compact']['context']==131072
-        print('PASS pairing, list, exclusions, switch, invalid commands')
+        received.clear()
+        assert call('list')['instances']=={'compact':'c'}
+        for command in ['unload:a','unload:../c','unload:']:
+            try:call(command)
+            except ValueError:pass
+            else:raise AssertionError(command)
+        instances.append(dict(id='d',model='other',status='ready'))
+        try:call('unload:c')
+        except ValueError:pass
+        else:raise AssertionError('multiple')
+        instances.pop()
+        assert call('unload:c')['accepted'] and received==['unload-c']
+        print('PASS unload, stale instance, multiple and pairing, list, exclusions, switch, invalid commands')
     finally:
         proc.terminate();proc.wait();server.shutdown()
 

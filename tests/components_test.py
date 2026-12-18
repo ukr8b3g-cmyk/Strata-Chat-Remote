@@ -50,8 +50,65 @@ class Downloads(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Visual C'):
                 c.install_packages('whisper',self.root)
 
+    def test_haas15_packs(self):
+        import haas_gguf as h
+        q8,q4='haas15_q8','haas15_q4'
+        self.assertEqual(h.DEFAULT,q4)
+        self.assertEqual(c.ASR[0],q4)
+        with patch.object(c,'DATA',self.root),patch.object(c,'ENG',self.root/'engines'):
+            self.assertEqual(c.engine(q8),c.engine(q4))
+            self.assertEqual(c.asr_pack(h.GPU),q8)
+            self.assertNotIn(h.GPU,c.PACKS)
+            for key,quant in h.MODELS.items():
+                self.assertTrue(c.MANIFEST[c.asr_pack(key)][0]['file'].endswith(quant+'.gguf'))
+            packages=c.engine(q8)/'packages'
+            for mod in ['av','numpy']:
+                (packages/mod).mkdir(parents=True)
+                (packages/mod/'__init__.py').touch()
+            def step(keys,remove=False):
+                self.assertTrue(c.LOCK.acquire(False))
+                c.work(keys,remove)
+                self.assertFalse(c.busy())
+            def fake_transfer(row,path):
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(b'abc123')
+            rows={k:[dict(self.row,file=k+'.gguf')] for k in (q8,q4)}
+            with patch.dict(c.MANIFEST,rows),patch.object(c,'install_packages') as lib,patch.object(c,'download',side_effect=fake_transfer),patch.object(c,'check_avx2'):
+                step([q4])
+                self.assertTrue(c.ready(q4))
+                self.assertFalse(c.ready(h.GPU))
+                step([q8])
+                self.assertEqual(lib.call_count,2)
+                self.assertTrue(c.ready(h.GPU))
+                step([q4],True)
+                self.assertTrue(c.ready(h.GPU))
+                self.assertFalse(c.ready(q4))
+                (packages/'av'/'__init__.py').unlink()
+                self.assertFalse(c.ready(q8))
+                step([q4,q8])
+                self.assertEqual(lib.call_count,3)
+
+    def test_haas15_repair_keeps_loaded_libraries(self):
+        (self.root/'packages').mkdir()
+        with patch.object(c,'DATA',self.root),patch.object(c.subprocess,'run') as run:
+            c.install_packages('haas15_q8',self.root)
+            run.assert_called_once()
+            self.assertIn('haas_gguf.library()',run.call_args.args[0][-1])
+            self.assertNotIn('pip',run.call_args.args[0])
+
+    def test_gpu_error_and_missing_model(self):
+        import haas_gguf as h,media
+        with patch.object(c,'ready',return_value=False):
+            with self.assertRaisesRegex(ValueError,'音声機能と診断'):
+                media.extract('audio',b'')
+        with patch.object(c,'ready',return_value=True),patch.object(media,'decode_audio',return_value=b'pcm'),patch.object(h,'Recognizer',side_effect=OSError('Vulkan unavailable')):
+            with self.assertRaisesRegex(ValueError,'Vulkan.*CPU'):
+                media.extract('audio',b'',h.GPU)
+        self.assertIsNone(media.gguf_model)
+        media._release_recognizer(force=True)
+
     def test_av_compatibility(self):
-        for name in ('haas','whisper'):
+        for name in ('haas15','haas','whisper'):
             self.assertIn('av==16.1.0',(c.APP/(name+'.txt')).read_text().splitlines())
 
 if __name__=='__main__':unittest.main()

@@ -18,6 +18,7 @@ Strata Chat Remote と Strata Model Switch の独自コードには [MIT ライ�
 | [Irodori-TTS](https://github.com/Aratako/Irodori-TTS) | MIT、`gpu/LICENSE`。PDD 対応、保存場所、音声入出力、透かしモデルの読み込みを本アプリ向けに調整 |
 | [DACVAE](https://github.com/facebookresearch/dacvae) | Apache-2.0、`gpu/dacvae/LICENSE` |
 | [SilentCipher](https://github.com/sony/silentcipher) | MIT、`gpu/silentcipher/LICENSE` |
+| [speech.cpp](https://github.com/foxn2000/speech.cpp/tree/85c9461cbeb22b7c7a6af01d34c5bf0200e30358) と [ggml](https://github.com/ggml-org/ggml/tree/2e0321200c448d94b3528ff69e432125967a8430) の Windows x64 用 DLL（CPU / Vulkan） | MIT、`haas15/speech-LICENSE` と `haas15/ggml-LICENSE`。診断用のソースパスをビルド元のリビジョン表記に変更 |
 | [Haas-ja-v1.0-Ternary](https://huggingface.co/StudioYebisu-ship-it/Haas-ja-v1.0-Ternary) の推論コード | Apache-2.0、`haas_ja/LICENSE` |
 | [CPython 3.12.10 Windows embeddable x64](https://www.python.org/downloads/release/python-31210/) | PSF および構成要素別の条件、`runtime/LICENSE.txt`。モジュール検索パスを本体用に設定 |
 | pip 25.3、pypdf 6.12.0、Pillow 13.0.0 | 順に MIT、BSD-3-Clause、MIT-CMU。依存ソフトを含む通知は `runtime/` の各 `.dist-info/licenses/` 以下 |
@@ -29,10 +30,11 @@ Windows 用 Python バイナリ内の Microsoft 再頒布可能コードにつ�
 
 ## 必要に応じて別途取得するもの
 
-音声機能の追加時に選んだモデルと実行環境だけを取得します。モデルファイルの取得元とハッシュは `models.json`、ライブラリの指定は `gpu.txt`、`haas.txt`、`whisper.txt`、CPU 実行環境は `components.py` に記載しています。
+音声機能の追加時に選んだモデルと実行環境だけを取得します。モデルファイルの取得元とハッシュは `models.json`、ライブラリの指定は `gpu.txt`、`haas15.txt`、`haas.txt`、`whisper.txt`、CPU 実行環境は `components.py` に記載しています。
 
 - [irodori-cpu v0.2.0](https://github.com/nyosegawa/irodori-cpu/releases/tag/v0.2.0) と上記の GGUF。CPU と GPU の透かし処理は異なり、CPU 版には GPU 版と同じ透かし処理はありません。
 - [DeNA PDD 4step](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-4step)、[PDD 2step](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step)、[Semantic DACVAE](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim)、[SilentCipher モデル](https://huggingface.co/Sony/SilentCipher)。GPU 版では透かし処理を維持しています。
-- 上記の Haas-ja モデル、[faster-whisper-base](https://huggingface.co/Systran/faster-whisper-base)、各依存ライブラリ。各配布元の条件が適用されます。
+- [Haas-ja v1.5 GGUF](https://huggingface.co/Holy-fox/haas-ja-v1.5-GGUF)（Apache-2.0）の Q8_0 または Q4_K。モデルはインストーラーに含みません。
+- 上記の Haas-ja v1.0 モデル、[faster-whisper-base](https://huggingface.co/Systran/faster-whisper-base)、各依存ライブラリ。各配布元の条件が適用されます。
 
 Strata Model Switch のインストーラーには、本体用の Python、音声処理コード、音声見本、追加モデルは含まれません。

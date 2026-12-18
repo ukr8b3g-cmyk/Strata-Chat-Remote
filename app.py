@@ -29,6 +29,8 @@ HOST = "127.0.0.1"
 PORT = 49373
 LOCK = threading.Lock()
 active = {}
+model_lock = threading.Lock()
+managed = set()
 last_seen = time.monotonic()
 window = None
 WINDOW_TITLE = "Strata Chat " + secrets.token_hex(8)
@@ -185,6 +187,7 @@ def lm_verify(name, args, strict=False):
         if not isinstance(rows, list):
             raise TypeError
         models, contexts, live, reasoning = [], {}, [], {}
+        running, maximum = {}, {}
         for row in rows:
             mid = row.get("key")
             if row.get("type") != "llm" or not isinstance(mid, str) or not mid or mid in models:
@@ -193,6 +196,12 @@ def lm_verify(name, args, strict=False):
             caps = row.get("capabilities") or {}
             reasoning[mid] = (caps.get("reasoning") or {}).get("allowed_options", [])
             instances = row.get("loaded_instances") or []
+            maximum[mid] = row.get("max_context_length")
+            for instance in instances:
+                iid = instance["id"]
+                if not isinstance(iid, str) or not iid or iid in running:
+                    raise ValueError("LM Studio のインスタンスを識別できません。")
+                running[iid] = mid
             if instances:
                 live.append(mid)
                 inst = next((i for i in instances if i["id"] == mid), instances[0])
@@ -210,8 +219,8 @@ def lm_verify(name, args, strict=False):
     preferred = args.get("model")
     if strict and preferred and preferred not in models:
         raise ValueError("選択したモデルがLM Studioにありません。一覧を更新してください。")
-    choice = next((m for m in (preferred, "qwen3.5-2b", "qwen3.5-4b", *live) if m in models), models[0])
-    data = dict(host=host, port=port, model=choice, models=models, live=live, contexts=contexts, reasoning=reasoning)
+    choice = next((m for m in (preferred, *live, "qwen3.5-2b", "qwen3.5-4b") if m in models), models[0])
+    data = dict(host=host, port=port, model=choice, models=models, live=live, contexts=contexts, reasoning=reasoning, instances=running, maximum=maximum)
     return data, key
 
 
@@ -246,7 +255,12 @@ def verify_strata(args):
         if response.status != 200:
             raise ValueError(error_status(response.status))
         rows = json.loads(response.read(2000000))["data"]
-        models = loaded_models(rows)
+        try:
+            models = loaded_models(rows)
+        except ValueError:
+            if not args.get("allowEmpty") and not (pair and (host,port)==(old_host,old)):
+                raise
+            models = []
         contexts = {row["id"]: row["context_length"] for row in rows
                     if row.get("id") in models and type(row.get("context_length")) is int
                     and row["context_length"] > 0}
@@ -254,7 +268,7 @@ def verify_strata(args):
             with db() as c:
                 c.execute("UPDATE config SET port=?,secret=?,pair=CASE WHEN host=? AND port=? THEN pair ELSE '' END,host=? WHERE id=1", (port, protect(key),host,port,host))
         preferred = args.get("model")
-        return {"host":host,"paired":bool(pair and (host,port)==(old_host,old)),"port": port, "model": preferred if preferred in models else models[0], "models": models, "contexts": contexts}
+        return {"host":host,"paired":bool(pair and (host,port)==(old_host,old)),"port": port, "model": preferred if preferred in models else (models[0] if models else ""), "models": models, "contexts": contexts}
     except (OSError, http.client.HTTPException) as exc:
         if host == "127.0.0.1":
             raise ValueError("このPCで Strata を起動し、「配信」の API ベース URL とモデルの準備状態を確認してください。") from exc
@@ -262,6 +276,187 @@ def verify_strata(args):
     finally:
         if client is not None:
             client.close()
+
+
+def strata_control(command="list"):
+    _, _, host, pair = config()
+    if not pair:
+        raise ValueError("Strata Model Switch を登録してください。")
+    return switch_client.request(host, protect(pair, True), command)
+
+
+def lm_post(host, port, key, action, body):
+    client, headers = lm_connect(host, port, key)
+    name = "lm-local" if host=="127.0.0.1" else "lm-lan"
+    try:
+        client.connect()
+        client.sock.settimeout(180)
+        client.request("POST", "/api/v1/models/" + action, json.dumps(body).encode(), headers)
+        response = client.getresponse()
+        if response.status not in (200, 201):
+            raise ValueError(lm_error(response.status))
+        result = json.loads(response.read(1000000))
+        if not isinstance(result.get("instance_id"), str):
+            raise ValueError("LM Studio の読み込み状態を確認できません。")
+        return result["instance_id"]
+    except (OSError, http.client.HTTPException) as exc:
+        raise ValueError(lm_hint(name)) from exc
+    finally:
+        client.close()
+
+
+def load_options(options, maximum):
+    allowed = {"context_length": (1, 1048576), "eval_batch_size": (1, 8192),
+               "offload_kv_cache_to_gpu": None, "flash_attention": None}
+    if not isinstance(options, dict) or options.keys() - allowed.keys():
+        raise ValueError("読み込み設定を確認してください。")
+    for field, value in options.items():
+        bounds = allowed[field]
+        if (bounds and (type(value) is not int or not bounds[0] <= value <= bounds[1])) or (not bounds and type(value) is not bool):
+            raise ValueError("読み込み設定を確認してください。")
+    if maximum and options.get("context_length", 0) > maximum:
+        raise ValueError(f"このモデルのコンテキスト上限は {maximum:,} です。")
+    return options
+
+
+def wait_model(check, timeout=25):
+    end = time.monotonic() + timeout
+    while not check():
+        if time.monotonic() >= end:
+            raise ValueError("モデルの状態を確認できないため停止しました。一覧を更新してください。")
+        time.sleep(.5)
+
+
+def manage_models(args):
+    # Serialize picker actions and pre-send preparation. A test/refresh never changes residency.
+    if not model_lock.acquire(False):
+        raise ValueError("モデルを操作中です。")
+    try:
+        with LOCK:
+            if active or media.speech_lock.locked():
+                raise ValueError("処理が終わってから切り替えてください。")
+        name, action = args["endpoint"], args["action"]
+        source = args.get("from", name)
+        switching = source != name and action == "prepare"
+        lm = name != "strata"
+        exclusive = args.get("exclusive") is True and action != "unload"
+        host, port = network.endpoint(args.get("host",endpoint(name)[0]),args["port"])
+        if source != active_endpoint() or (not switching and
+                (source!=name or (host,port)!=endpoint(name)[:2])):
+            raise ValueError("接続先が変わりました。一覧を更新してください。")
+        if action not in ("prepare","load","unload"):
+            raise ValueError("操作を確認してください。")
+        strata_port, secret, strata_host, pair = config()
+        same = host==strata_host
+        lm_name = name if lm else ("lm-local" if host=="127.0.0.1" else "lm-lan")
+        if switching and (not exclusive or not pair or not same or
+                {source,name}!={"strata",lm_name} or endpoint(source)[0]!=host or
+                (not lm and port!=strata_port)):
+            raise ValueError("同じPCに登録した接続先を選んでください。")
+        target = args.get("model")
+        lm_args = {"host":host,"port":port,"model":target} if lm else {}
+        if switching and lm:
+            lm_args.update(key=args.get("key",""))
+        if switching and not lm:
+            verify_strata(dict(host=host,port=port,key=args.get("key","")))
+        strata = None
+        releases = []
+        if not lm or (exclusive and same and pair):
+            strata = strata_control()
+            for entry in list(managed):
+                if entry[:2]==("strata",host) and entry[3] not in strata.get("instances",{}).values():
+                    managed.discard(entry)
+            if strata["busy"] or len(strata["live"])>1:
+                raise ValueError("Strata は処理中または複数起動中です。先に完了を確認してください。")
+            if switching and not lm and not strata["live"] and target not in strata["models"]:
+                target = strata["models"][0] if len(strata["models"])==1 else None
+                if not target:
+                    raise ValueError("読み込み先を特定できません。自動解放をオフにして、Strata のモデルを選んでください。")
+            if not lm and action=="load":
+                token = args.get("id",target)
+                if target not in strata["models"] or not (token==target or token.endswith("/"+target)):
+                    raise ValueError("Strata のモデル一覧を更新してください。")
+            if strata["live"] and (lm or action=="unload"):
+                mid = strata["live"][0]
+                iid = strata.get("instances",{}).get(mid)
+                if not iid:
+                    raise ValueError("Strata を動かすPCの Strata Model Switch を更新してください。")
+                if not lm and (mid != target or iid != args.get("instance")):
+                    raise ValueError("Strata の読み込み状態が変わりました。")
+                releases.append(["strata",mid,iid])
+        elif exclusive and same and secret:
+            if verify_strata({"allowEmpty":True})["models"]:
+                raise ValueError("Strata のモデルを解放するには補助アプリの登録が必要です。")
+        with db() as c:
+            known = c.execute("SELECT 1 FROM lm_endpoints WHERE name=? AND host=?",(lm_name,host)).fetchone()
+        if lm or (exclusive and known):
+            info, key = lm_verify(lm_name, lm_args, strict=lm)
+            port = info["port"]
+            for entry in list(managed):
+                if entry[:3]==(lm_name,host,port) and entry[3] not in info["instances"]:
+                    managed.discard(entry)
+            if lm and action!="unload":
+                if not target:
+                    raise ValueError("モデルを選択してください。")
+                options = load_options(args.get("options",{}), info["maximum"].get(target))
+            for iid,mid in info["instances"].items():
+                if action=="unload":
+                    if iid!=args.get("instance") or mid!=target:
+                        continue
+                elif not ((exclusive and (not lm or mid!=target)) or (lm and action=="load" and mid==target)):
+                    continue
+                releases.append([lm_name,mid,iid])
+            if lm and action=="unload" and not releases:
+                raise ValueError("LM Studio の読み込み状態が変わりました。")
+        if action=="unload" and not releases:
+            raise ValueError("すでに解放されています。一覧を更新してください。")
+        approved = args.get("approved")
+        if approved is not None and approved != releases:
+            raise ValueError("読み込み状態が変わりました。一覧を更新してください。")
+        if releases and approved is None and (action=="unload" or len(releases)>1 or
+                any((n,host,strata_port if n=="strata" else port,iid) not in managed for n,mid,iid in releases)):
+            return {"confirm":releases}
+        for n,mid,iid in releases:
+            if n=="strata":
+                if not strata_control("unload:"+iid).get("accepted"):
+                    raise ValueError("Strata の解放を確認できません。")
+                def idle():
+                    state=strata_control()
+                    return not state["live"] and not state["busy"]
+                wait_model(idle)
+            else:
+                if lm_verify(n,lm_args)[0]["instances"].get(iid)!=mid:
+                    raise ValueError("LM Studio の読み込み状態が変わりました。一覧を更新してください。")
+                if lm_post(host,port,key,"unload",{"instance_id":iid})!=iid:
+                    raise ValueError("解放されたモデルを確認できません。")
+                wait_model(lambda: iid not in lm_verify(n,lm_args)[0]["instances"])
+            managed.discard((n,host,strata_port if n=="strata" else port,iid))
+        if exclusive and not lm and known and lm_verify(lm_name,{})[0]["instances"]:
+            raise ValueError("LM Studio に使用中のモデルがあります。")
+        if lm and (action=="load" or (action=="prepare" and (switching or args.get("options")) and target not in info["live"])):
+            current = lm_verify(name,lm_args,strict=True)[0]
+            if target in current["live"] or (exclusive and current["live"]):
+                raise ValueError("モデルの状態が変わりました。再確認してください。")
+            iid = lm_post(host,port,key,"load",dict(model=target,echo_load_config=True,**options))
+            wait_model(lambda: lm_verify(name,lm_args)[0]["instances"].get(iid)==target)
+            managed.add((name,host,port,iid))
+        if switching and not lm and not strata["live"]:
+            if not strata_control("load:"+target).get("accepted"):
+                raise ValueError("Strata の読み込みを開始できません。")
+            def ready():
+                state = strata_control()
+                if not state["busy"] and target not in state["live"]:
+                    raise ValueError("Strata で読み込みに失敗しました。")
+                return not state["busy"] and target in state["live"]
+            wait_model(ready,330)
+            instance = strata_control().get("instances",{}).get(target)
+            if instance:
+                managed.add((name,host,strata_port,instance))
+        if not lm and action=="load":
+            return strata_control("load:"+token)
+        return {"done":True}
+    finally:
+        model_lock.release()
 
 
 def stop(job):
@@ -298,7 +493,7 @@ def generate(args, emit):
     job = args["job"]
     cancel = threading.Event()
     with LOCK:
-        if active:
+        if active or model_lock.locked():
             raise ValueError("別の回答を生成中です。完了後にもう一度お試しください。")
         active[job] = (cancel, None)
     client = None
@@ -312,10 +507,24 @@ def generate(args, emit):
             selected["endpoint"] = name
         else:
             selected = verify_strata({"model": args.get("model")})
+        if not selected["model"]:
+            raise ValueError("モデル画面で Strata のモデルを読み込んでください。")
+        if args.get("exclusive") and lm and (any(m != selected["model"] for m in selected["live"]) or len(selected["instances"])>1):
+            raise ValueError("LM Studio の読み込み状態が変わりました。モデル一覧を更新してください。")
         emit(selected)
         if cancel.is_set():
             return
         body = {k: args[k] for k in ("messages", "temperature", "top_p", "max_tokens", "reasoning_effort")}
+        top_k = args.get("top_k", 0)
+        if type(top_k) is not int or not 0 <= top_k <= (10000 if lm else 64):
+            raise ValueError("Top K の値を確認してください。")
+        if top_k:
+            body["top_k"] = top_k
+        if lm and args.get("repeat_penalty") is not None:
+            repeat = args["repeat_penalty"]
+            if type(repeat) not in (float, int) or not 0 < repeat <= 2:
+                raise ValueError("繰り返しペナルティの値を確認してください。")
+            body["repeat_penalty"] = repeat
         # A zero preference delegates the output budget to the engine.
         limit = body["max_tokens"]
         context = selected["contexts"].get(selected["model"])
@@ -338,7 +547,7 @@ def generate(args, emit):
                 body.pop("reasoning_effort", None)
             elif "on" in options and body["reasoning_effort"] != "none":
                 body["reasoning_effort"] = "medium"
-            body["ttl"] = 600
+            body["ttl"] = 300
         else:
             port, secret, host, _ = config()
             client, headers = connect(host, port, protect(secret, True) if secret else "", 8)
@@ -354,7 +563,12 @@ def generate(args, emit):
             if isinstance(last["content"], str):
                 last["content"] = [{"type": "text", "text": last["content"]}]
             last["content"][1:1] = [{"type": "image_url", "image_url": {"url": url}} for url in url_images]
-        body.update(model=selected["model"], stream=True, stream_options={"include_usage": True})
+        inference_id = selected["model"]
+        if lm:
+            matches = [iid for iid, key in selected["instances"].items() if key == inference_id]
+            if matches and inference_id not in matches:
+                inference_id = matches[0]
+        body.update(model=inference_id, stream=True, stream_options={"include_usage": True})
         client.request("POST", "/v1/chat/completions", json.dumps(body, ensure_ascii=False).encode(), headers)
         response = client.getresponse()
         if lm and response.status != 200:
@@ -486,6 +700,8 @@ def dispatch(route, args):
         if ct.windll.shell32.ShellExecuteW(None,"runas",str(exe),"--install -d Ubuntu",None,1)<=32:
             raise ValueError("WSL のセットアップを開始できませんでした。")
         return {}
+    if route == "/model-action":
+        return manage_models(args)
     if route == "/discover":
         return {"servers":network.discover()}
     if route.startswith("/components"):
@@ -497,15 +713,13 @@ def dispatch(route, args):
     if route == "/switch-forget":
         with db() as c: c.execute("UPDATE config SET pair='' WHERE id=1")
         return {}
-    if route in ("/switch-list", "/switch-load"):
+    if route == "/switch-load":
+        return manage_models(dict(args,action="load",endpoint="strata",port=port,model=args["id"].split("/")[-1],exclusive=True))
+    if route == "/switch-list":
         key = args.get("key", "").strip().lower()
-        if not key and bool(pair):
+        if not key and pair:
             key = protect(pair, True)
         command = "list"
-        if route == "/switch-load":
-            if active or media.speech_lock.locked():
-                raise ValueError("処理が終わってから切り替えてください。")
-            command = "load:" + args["id"]
         result = switch_client.request(host, key, command)
         if route == "/switch-list" and args.get("key"):
             with db() as c:
@@ -571,7 +785,7 @@ def dispatch(route, args):
         host, port, secret = endpoint(name)
         pair = config()[3]
         with db() as c:
-            return dict(miuReady=bool(voice_bank.miu_reference()),avatarHidden=bool(window and window.pet.dismissed.is_set()),autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
+            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarHidden=bool(window and window.pet.dismissed.is_set()),autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
     if route == "/save":
         chat = args["chat"]
         refs = {}
@@ -664,7 +878,18 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(int(self.headers["Content-Length"]))
             if self.path in ("/audio", "/pdf", "/docx"):
                 if self.path=="/audio" and components.busy():raise ValueError("音声機能をセットアップ中です。")
-                self.emit(media.extract(self.path[1:], raw, self.headers.get("X-Voice-Engine", "haas")))
+                engine = self.headers.get("X-Voice-Engine", media.haas_gguf.DEFAULT)
+                keywords = ""
+                if self.path == "/audio" and engine in media.haas_gguf.MODELS:
+                    try:
+                        keywords = base64.b64decode(self.headers.get("X-Voice-Keywords", ""), validate=True).decode()
+                        if "\0" in keywords or len(keywords.encode()) > 32768:
+                            raise ValueError()
+                    except ValueError:
+                        raise ValueError("音声認識の専門用語辞書を確認してください。") from None
+                self.emit(media.extract(self.path[1:], raw, engine,
+                                        self.headers.get("X-Transcript-Mode", "verbatim"),
+                                        keywords, self.headers.get("X-Voice-Turn") == "1"))
                 return
             args = json.loads(raw)
             if self.path == "/chat":

@@ -19,7 +19,7 @@ function setupLanguage(){
  for(const [selector,text] of [
   ['#network p','The key is encrypted for this Windows account. Connections use HTTP. Use a trusted LAN only.'],
   ['#packs p','Voice is optional. Sizes exclude libraries.'],
-  ['#packList + small','CPU requires Ubuntu on WSL 2. Restart if prompted and finish Ubuntu setup. GPU requires NVIDIA CUDA.'],
+  ['#packList + small','Haas runs on Windows. Q4_K (CPU) is the default. Select Q8_0 once for CPU and Vulkan GPU recognition. Only speech synthesis requires Ubuntu on WSL 2 (CPU) or NVIDIA CUDA (GPU).'],
   ['#packs details small','Only use a trusted installation. Its Python and engine will run locally. Leave blank to stop sharing. Models are not moved.']
  ]){
   const el=document.querySelector(selector);el.dataset.ja??=el.textContent;el.textContent=en?text:el.dataset.ja;
@@ -83,7 +83,18 @@ $('scan').onclick=async()=>{
  }catch(e){list.textContent=message(e)}
  finally{$('scan').disabled=false}
 };
-const packNames={haas:'Haas 日本語音声認識',whisper:'Whisper Base',cpu:'CPU・PDD4（バランス／高速）',pdd4:'GPU・PDD4',pdd2:'GPU・PDD2'};
+// Keep a working selection (including GPU) on updates. A Q4-only install must work immediately.
+function selectAvailableASR(installed=[]){
+ const pack=id=>id==='haas15_q8_gpu'?'haas15_q8':id;
+ const next=['haas15_q4','haas15_q8','haas','whisper'].find(k=>installed.includes(k));
+ if(!next||installed.includes(pack(opts.voiceEngine)))return;
+ if($('settings').open&&$('voiceEngine').value===opts.voiceEngine){
+  $('voiceEngine').value=next;showHaasOptions();
+ }
+ opts.voiceEngine=next;
+ localStorage.setItem('prefs',JSON.stringify(opts));
+}
+const packNames={haas15_q8:'Haas v1.5 Q8_0（CPU / GPU 共用）',haas15_q4:'Haas v1.5 Q4_K（標準・CPU）',haas:'Haas v1.0（従来版）',whisper:'Whisper Base',cpu:'CPU・PDD4（バランス／高速）',pdd4:'GPU・PDD4',pdd2:'GPU・PDD2'};
 let poll;
 function showPacks(data,init=false){
  clearTimeout(poll);
@@ -94,19 +105,20 @@ function showPacks(data,init=false){
   const label=node('label'),check=node('input');
   check.type='checkbox';check.value=key;check.disabled=data.running||item.shared;
   check.checked=selected.has(key)&&!item.shared;
-  const name=setupEnglish()?({haas:'Haas Japanese ASR',cpu:'CPU PDD4 (Balanced / Fast)'})[key]||packNames[key]:packNames[key];
+  const name=setupEnglish()?({haas15_q8:'Haas v1.5 Q8_0 (CPU / GPU)',haas15_q4:'Haas v1.5 Q4_K (default, CPU)',haas:'Haas v1.0 (legacy)',cpu:'CPU PDD4 (Balanced / Fast)'})[key]||packNames[key]:packNames[key];
   label.append(check,name,node('small','',item.shared?(setupEnglish()?'Shared':'Studio を共有'):item.ready?(setupEnglish()?'Installed':'導入済み'):item.mb.toLocaleString()+' MB'));
   $('packList').append(label);
  }
  $('packStatus').textContent=data.message;
  for(const id of ['installPacks','saveFolder','removePacks','wslInstall'])$(id).disabled=data.running;
- if(data.running&&$('packs').open)poll=setTimeout(()=>packs('components'),1200);
+ if(data.running)poll=setTimeout(()=>packs('components'),1200);
+ else selectAvailableASR(Object.keys(data.items).filter(k=>data.items[k].ready));
 }
 function checkedPacks(){return Array.from($('packList').querySelectorAll(':checked'),n=>n.value)}
 async function packs(path,args={},init=false){
  try{showPacks(await api(path,args),init)}catch(e){$('packStatus').textContent=message(e)}
 }
-$('packs').onclose=()=>clearTimeout(poll);
+
 $('openPacks').onclick=$('settingsPacks').onclick=async()=>{
  $('packs').showModal();$('packs').scrollTop=0;await packs('components',{},true);
  const r=await api('resources',{});

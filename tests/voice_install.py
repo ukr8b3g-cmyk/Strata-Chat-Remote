@@ -9,7 +9,7 @@ out.mkdir(exist_ok=True,parents=True)
 errors=[]
 for engine in sys.argv[2:]:
     try:
-        if engine in ('haas','whisper'):
+        if engine in components.ASR or engine==media.haas_gguf.GPU:
             result=media.transcribe((out.parent/'w768-48k.wav').read_bytes(),engine)
             print(engine, result,flush=True)
             assert result.strip()

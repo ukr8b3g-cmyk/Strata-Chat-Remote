@@ -1,15 +1,111 @@
 'use strict';
+// One form keeps unsaved values intact while moving between settings pages.
+const settingsPages=(()=>{
+ const nav=$('prefNav'),jump=$('sectionJump'),body=$('prefBody');
+ const query=$('prefQuery'),results=$('prefResults');
+ const pages=[...body.querySelectorAll('.prefPage')];
+ const controls=new Map();
+ let group='',current;
+ function dismiss(){results.hidden=true;query.value='';results.replaceChildren()}
+ function select(page,focus=false){
+  if(!page)return;
+  dismiss();
+  for(const [p,b] of controls){
+   p.hidden=p!==page;
+   if(p===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  }
+  current=page;jump.value=page.id;
+  body.scrollTop=0;
+  localStorage.setItem('settingsPage',page.id);
+  const b=controls.get(page);
+  if(b.offsetTop<nav.scrollTop||b.offsetTop+b.offsetHeight>nav.scrollTop+nav.clientHeight)
+   nav.scrollTop=Math.max(0,b.offsetTop-nav.clientHeight/2);
+  if(focus)page.querySelector('h3').focus({preventScroll:true});
+ }
+ for(const page of pages){
+  const title=page.querySelector('h3');title.tabIndex=-1;
+  if(group!==page.dataset.group){
+   group=page.dataset.group;nav.append(node('div','prefGroup',group));
+  }
+  const b=button(title.textContent,page.dataset.icon,()=>select(page));
+  b.type='button';b.setAttribute('aria-controls',page.id);
+  nav.append(b);controls.set(page,b);jump.add(new Option(title.textContent,page.id));
+ }
+ jump.onchange=()=>select($(jump.value));
+ for(const b of body.querySelectorAll('[data-page]'))b.onclick=()=>select($('pref-'+b.dataset.page),true);
+ function reveal(field){
+  const page=field.closest('.prefPage');
+  if(!page)return;
+  if(current!==page)select(page);
+  const d=field.closest('details');if(d)d.open=true;
+  field.scrollIntoView({block:'nearest'});
+ }
+ // Reveal the first invalid input before the browser attempts to focus it.
+ let validating=false;
+ $('params').addEventListener('invalid',e=>{
+  if(validating){e.preventDefault();return}
+  validating=true;reveal(e.target);queueMicrotask(()=>{validating=false});
+ },true);
+ const aliases={temp:'temperature',top:'topp',topK:'topk',exclusive:'アンロード 解放 メモリ 排他',
+  ttsEngine:'TTS Irodori 読み上げエンジン',voiceEngine:'マイク 文字起こし Haas 音声入力',
+  webSetting:'ネット 検索 ウェブ',userName:'名前 ニックネーム',closeTray:'常駐',autoLaunch:'スタートアップ',
+  ttsCharacter:'キャラクター ボイス',talkPace:'無音 マイク',voicePet:'ペット',limit:'出力上限'};
+ const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s・_-]+/g,'');
+ function search(){
+  const q=norm(query.value);
+  results.replaceChildren();results.hidden=!q;
+  if(!q)return;
+  const matches=[];
+  for(const page of pages){
+   const name=page.querySelector('h3').textContent;
+   for(const el of page.querySelectorAll('h3,h4,label,button:not(.pageLink),summary')){
+    if(el.hidden||el.closest('[hidden]:not(.prefPage)'))continue;
+    const field=el.control||el;
+    const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();
+    if(!text)continue;
+    const rank=norm(text)===q?0:norm(text).includes(q)?1:norm(aliases[field.id]||'').includes(q)?2:3;
+    if(rank<3)matches.push({el,field,name,text,rank});
+   }
+  }
+  for(const {el,field,name,text} of matches.sort((a,b)=>a.rank-b.rank)){
+   const b=node('button');b.type='button';
+   b.append(node('span','',text));if(text!==name)b.append(node('small','',name));
+   b.onclick=()=>{
+    dismiss();reveal(field);el.scrollIntoView({block:'center'});
+    (field.matches('input,select,textarea,button,summary')&&!field.disabled?field:current.querySelector('h3')).focus({preventScroll:true});
+    if(!matchMedia('(prefers-reduced-motion:reduce)').matches)
+     el.animate([{background:'var(--tint)'},{background:'transparent'}],{duration:1200});
+   };
+   results.append(b);
+  }
+  if(!matches.length)results.append(node('p','','該当する設定がありません'));
+ }
+ query.oninput=search;
+ const box=query.parentElement;
+ box.addEventListener('keydown',e=>{
+  if(e.isComposing||results.hidden)return;
+  const items=[...results.children].filter(el=>el.tagName==='BUTTON');
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismiss();query.focus()}
+  if(e.key==='Enter'&&e.target===query){e.preventDefault();items[0]?.click()}
+  if(['ArrowDown','ArrowUp'].includes(e.key)){
+   e.preventDefault();(items[items.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)]||query).focus();
+  }
+ });
+ box.addEventListener('focusout',e=>{if(!box.contains(e.relatedTarget))dismiss()});
+ $('settings').addEventListener('close',dismiss);
+ function open(){
+  select(pages.find(p=>p.id===localStorage.getItem('settingsPage'))||pages[0]);
+ }
+ return {open,reveal};
+})();
 const desk=(()=>{
  const fields=['talkPace','talkMode','textMode','accent','surface','keyNew','keyTalk','gapSeconds'];
- const flags=['modelPrefs','monitor','summarize','holdVoice'];
+ const flags=['exclusive','modelPrefs','monitor','summarize','holdVoice'];
  const presets=JSON.parse(localStorage.getItem('voiceLibrary')||'{}');
  const stars=new Set(JSON.parse(localStorage.getItem('voiceStars')||'[]'));
  const menu=$('ttsCharacter'),base=Array.from(menu.children,n=>n.cloneNode(true));
  let timer,latest={},lastModel='',queued=null;
  function sections(){
-  const jump=$('sectionJump'),heads=Array.from(document.querySelectorAll('#params h3'));
-  for(const [i,h] of heads.entries())jump.add(new Option(h.textContent,i));
-  jump.onchange=()=>heads[jump.value].scrollIntoView({block:'start'});
   for(const id of ['textMode','barge'])$(id).innerHTML=$('talkMode').innerHTML;
   $('talkRate').innerHTML=$('ttsRate').innerHTML;
   $('talkModeVoice').innerHTML=$('ttsMode').innerHTML;
@@ -34,7 +130,7 @@ const desk=(()=>{
   for(const k of fields)$(k).value=o[k];
   for(const k of flags)$(k).checked=o[k];
   $('webSetting').checked=o.webDefault==='always';
-  $('sectionJump').selectedIndex=0;$('talkPace').onchange();
+  $('talkPace').onchange();
   $('voiceStoreInfo').textContent='';voiceButtons();
  }
  function commit(){
@@ -120,17 +216,29 @@ const desk=(()=>{
   fill(opts);menu.value=id;window.voiceDrafts.quick=true;try{menu.onchange()}finally{window.voiceDrafts.quick=false}
   Object.assign(opts,speechOptions(),presets[id]?.emotion||window.voiceDrafts.baseEmotion());apply();
  };
- function modelStorage(id){return 'generation:'+id}
  function rememberModel(){
   if(!opts.modelPrefs||!lastModel)return;
-  const {temp,top,limit,effort}=opts;localStorage.setItem(modelStorage(lastModel),JSON.stringify({temp,top,limit,effort}));
+  const {temp,top,topK,samplingAuto,limit,effort}=opts;
+  localStorage.setItem(lastModel,JSON.stringify({temp,top,topK,samplingAuto,limit,effort}));
  }
  function switchModel(id){
-  if(!id||id===lastModel)return;
-  rememberModel();lastModel=id;
+  if(!id)return;
+  const key='generation:'+modelKey()+':'+id;
+  if(lastModel===key)return;
+  const first=!lastModel;
+  rememberModel();lastModel=key;
   if(opts.modelPrefs){
-   Object.assign(opts,JSON.parse(localStorage.getItem(modelStorage(id))||'{}'));apply();
+   const current=localStorage.getItem(key),legacy=localStorage.getItem('generation:'+id);
+   if(current||legacy){
+    const stored=JSON.parse(current||legacy);
+    Object.assign(opts,{topK:0,samplingAuto:false},stored);
+   }else if(!first||localStorage.getItem('generation:initialized')){
+    for(const k of ['temp','top','topK','samplingAuto','limit','effort'])opts[k]=defaults[k];
+   }
+   localStorage.setItem('generation:initialized','1');
   }
+  Object.assign(opts,samplingFor(opts,id));
+  rememberModel();apply();
  }
  async function measure(){
   try{
@@ -248,15 +356,16 @@ const configLibrary=(()=>{
  ].map(([name,temp,top,limit,effort,readScope,system])=>({name,settings:{temp,top,limit,effort,readScope,system}}));
  const voiceKeys=Object.keys(speechOptions());
  const emotions=['emotionLevel','actingLevel','manualEmotion','autoEmotion','personalActing','petEmotion'];
- const portable=['temp','top','limit','system','effort','readScope','readMode',...voiceKeys,...emotions];
+ const portable=['temp','top','topK','samplingAuto','limit','system','effort','readScope','readMode',...voiceKeys,...emotions];
  const validName=n=>typeof n==='string'&&n.trim()&&n.length<=48&&!/[\x00-\x1f]/.test(n);
  function validate(data){
   if(data?.format!=='strata-chat-settings-v1'||!validName(data.name)||!data.settings)throw Error('Strata Chat の設定JSONを選んでください。');
   const s=data.settings,clean={};
   for(const id of portable){
-   const v=s[id],field=$(id==='effort'?'configEffort':id);
+   const v=Object.hasOwn(s,id)?s[id]:id==='topK'?0:id==='samplingAuto'?false:undefined,field=$(id==='effort'?'configEffort':id);
    const invalid=()=>{throw Error('設定の値を確認してください（'+id+'）。')};
    if(typeof v!==(id==='readScope'?'string':typeof defaults[id]))invalid();
+   if(id==='samplingAuto'){clean[id]=v;continue}
    if(id==='limit'){
     if(!Number.isInteger(v)||v<0||v>1048576)invalid();
    }else if(field.tagName==='SELECT'){
@@ -275,13 +384,15 @@ const configLibrary=(()=>{
  function snapshot(){
   const act=acting.read();
   return validate({format:'strata-chat-settings-v1',name:name.value.trim()||'現在の設定',settings:{
-   temp:$('temp').valueAsNumber,top:$('top').valueAsNumber,limit:outputValue(),system:$('system').value,
+   temp:$('temp').valueAsNumber,top:$('top').valueAsNumber,topK:$('topK').valueAsNumber,samplingAuto:$('preset').value==='auto',limit:outputValue(),system:$('system').value,
    effort:$('configEffort').value,readScope:$('readScope').value,readMode:$('readMode').value,
    ...speechOptions(),...Object.fromEntries(emotions.map(id=>[id,act[id]]))
   }});
  }
  function load(s){
+  $('topK').value=0;
   for(const [k,v] of Object.entries(s)){
+   if(k==='samplingAuto')continue;
    if(k==='limit'){
     $('limit').value=!v||outputSizes.includes(v)?String(v):'custom';$('customLimit').value=v||'';
    }else{
@@ -289,7 +400,7 @@ const configLibrary=(()=>{
     if(typeof v==='boolean')field.checked=v;else field.value=v;
    }
   }
-  matchPreset();outputInfo();showVoiceCustom();acting.update();
+  matchPreset(!!s.samplingAuto);outputInfo();showVoiceCustom();acting.update();
   resetVoiceLength=false;
  }
  let saved=[];

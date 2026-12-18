@@ -6,7 +6,8 @@ APP=Path(__file__).resolve().parent
 DATA=Path(os.environ['LOCALAPPDATA'])/'StrataChatRemote'
 ENG=DATA/'engines'
 MANIFEST=json.loads((APP/'models.json').read_text('utf8'))
-PACKS={'haas':['haas'],'whisper':['whisper'],'cpu':['cpu'],'pdd4':['pdd4','codec','watermark'],'pdd2':['pdd2','codec','watermark']}
+ASR=('haas15_q4','haas15_q8','haas','whisper')
+PACKS={'haas15_q4':['haas15_q4'],'haas15_q8':['haas15_q8'],'haas':['haas'],'whisper':['whisper'],'cpu':['cpu'],'pdd4':['pdd4','codec','watermark'],'pdd2':['pdd2','codec','watermark']}
 LOCK=threading.Lock()
 STATE={'running':False,'message':''}
 FLAGS={'creationflags':subprocess.CREATE_NO_WINDOW}
@@ -16,7 +17,10 @@ def settings():
     return json.loads(f.read_text('utf8')) if f.exists() else {}
 def models():
     return Path(settings().get('folder',DATA/'models'))
+def asr_pack(name):
+    return 'haas15_q8' if name=='haas15_q8_gpu' else name
 def engine(name):
+    if name.startswith('haas15_'):return ENG/'haas15'
     return ENG/('gpu' if name.startswith('pdd') else name)
 def shared():
     value=settings().get('studio')
@@ -25,7 +29,15 @@ def is_shared(k):
     root=shared()
     return bool(k.startswith('pdd') and root and (root/'.venv/Scripts/python.exe').is_file() and
                 (root/'tts_engine.py').is_file() and (root/'models'/('Irodori-TTS-v5-Small-PDD-'+k[-1]+'step')/'model.safetensors').is_file())
+def check_avx2():
+    import ctypes
+    if not ctypes.windll.kernel32.IsProcessorFeaturePresent(40):  # PF_AVX2_INSTRUCTIONS_AVAILABLE
+        raise ValueError('Haas v1.5 には AVX2 対応の CPU が必要です。')
+def haas15_installed(dest):
+    return (dest/'installed-v1').is_file() and all((dest/'packages'/pkg/'__init__.py').is_file() for pkg in ('av','numpy'))
 def ready(k):
+    k=asr_pack(k)
+    if k.startswith('haas15_') and not haas15_installed(engine(k)):return False
     return is_shared(k) or ((engine(k)/'installed-v1').exists() and (engine(k)/('irodori-cpu' if k=='cpu' else 'packages')).exists() and
         all((models()/group/r['file']).is_file() and (models()/group/r['file']).stat().st_size==r['size']
             for group in PACKS[k] for r in MANIFEST[group]))
@@ -90,23 +102,42 @@ def install_cpu(dest):
 def python():
     return Path(sys.executable).with_name('python.exe')
 def install_packages(name,dest):
-    group='gpu' if name.startswith('pdd') else name
+    group=engine(name).name
     log=DATA/'setup.log'
     STATE['message']='音声ライブラリを準備中… '+group
     env=dict(os.environ,STRATA_DATA=str(DATA),STRATA_MODELS=str(models()),PYTHONUTF8='1')
     with log.open('a',encoding='utf8') as out:
         def run(*args):
             subprocess.run([str(python()),'-B',*args],stdout=out,stderr=subprocess.STDOUT,check=True,env=env,**FLAGS)
+        # Windows locks loaded PyAV/NumPy binaries. Validate in a fresh process
+        # before attempting a repair, even if the model itself is missing.
+        probe = (f"import sys;sys.path.insert(0,{str(dest/'packages')!r});sys.path.insert(1,{str(APP)!r});"
+                 "import av,numpy,haas_gguf;haas_gguf.library();"
+                 "assert av.__version__=='16.1.0' and numpy.__version__=='2.3.5'")
+        if group=='haas15' and (dest/'packages').exists():
+            try:
+                run('-X','utf8','-c',probe)
+                return
+            except subprocess.CalledProcessError:
+                if any(getattr(sys.modules.get(module),'__file__','') and
+                       Path(sys.modules[module].__file__).is_relative_to(dest) for module in ('av','numpy')):
+                    raise ValueError('認識用ライブラリが使用中です。アプリを終了し、開き直してから「追加・修復」を実行してください。') from None
         run('-m','pip','--isolated','install','--target',str(dest/'packages'),'--upgrade','--no-compile','--disable-pip-version-check',
             '--no-warn-script-location','--find-links',str(APP/'wheels'),'--only-binary=:all:','-r',str(APP/(group+'.txt')))
         imports={'gpu':'import torch,torchaudio,tts_engine,pdd4_engine,dacvae,silentcipher','haas':'import av,torch,sentencepiece,safetensors,soundfile','whisper':'import faster_whisper'}
         try:
-            run('-X','utf8','-c',f"import sys;sys.path[:0]=[{str(dest/'packages')!r},{str(APP/'gpu')!r}];"+imports[group])
+            if group=='haas15':
+                run('-X','utf8','-c',probe)
+            else:
+                run('-X','utf8','-c',f"import sys;sys.path[:0]=[{str(dest/'packages')!r},{str(APP/'gpu')!r}];"+imports[group])
         except subprocess.CalledProcessError:
-            if group in ('haas','whisper'):
+            if group in ('haas','whisper','haas15'):
                 import ctypes
                 try:
                     ctypes.WinDLL('msvcp140.dll')
+                    if group=='haas15':
+                        ctypes.WinDLL('vcomp140.dll')
+                        ctypes.WinDLL('vcruntime140_1.dll')
                     if group=='whisper':ctypes.WinDLL('msvcp140_1.dll')
                 except OSError:
                     raise ValueError('Microsoft Visual C++ v14 再頒布可能パッケージ（X64）をインストールし、アプリを開き直して「追加・修復」を実行してください。README の音声手順を参照してください。') from None
@@ -125,8 +156,12 @@ def work(keys,remove):
                 continue
             dest.mkdir(parents=True,exist_ok=True)
             if name=='cpu':install_cpu(dest)
-            elif dest not in prepared and (not (dest/'installed-v1').exists() or not (dest/'packages').exists() or ready(name)):
-                install_packages(name,dest)
+            elif dest not in prepared:
+                if name.startswith('haas15_'):
+                    check_avx2()
+                    install_packages(name,dest)
+                elif not (dest/'installed-v1').exists() or not (dest/'packages').exists() or ready(name):
+                    install_packages(name,dest)
                 prepared.add(dest)
             for group in PACKS[name]:
                 for row in MANIFEST[group]:download(row,models()/group/row['file'])

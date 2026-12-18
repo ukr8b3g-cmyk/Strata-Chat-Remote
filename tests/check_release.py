@@ -17,7 +17,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
         assert z.read('LICENSE')==Path('LICENSE').read_bytes()
         assert b'MIT License' in z.read('LICENSE')
         if archive=='main':
-            for license_path in ('gpu/LICENSE','gpu/silentcipher/LICENSE','haas_ja/LICENSE','gpu/dacvae/LICENSE','runtime/LICENSE.txt'):
+            for license_path in ('haas15/speech-LICENSE','haas15/ggml-LICENSE','gpu/LICENSE','gpu/silentcipher/LICENSE','haas_ja/LICENSE','gpu/dacvae/LICENSE','runtime/LICENSE.txt'):
                 assert len(z.read(license_path)) > 900,license_path
             for lib in ('pip','pypdf','pillow'):
                 assert any(p.startswith('runtime/'+lib+'-') and '/licenses/license' in p.lower() for p in paths),lib
@@ -30,7 +30,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             assert 'pet-white.png' not in paths
             assert {p for p in paths if p.endswith(('.mp3','.flac'))}=={'voices/miu.mp3'}
             assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
-            for asset in ['avatar.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
+            for asset in ['haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
                 assert z.read(asset)==Path(asset).read_bytes()
         assert {p for p in paths if p.lower().endswith('.wav')}==voices
         assert len({hashlib.sha256(z.read(p)).digest() for p in voices})==len(voices)
@@ -51,7 +51,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
                 for payload in (original,original.replace(b'\x00',b'')):
                     assert not re.search(rb'192\.168\.0\.(?!0/16\b)\d+\b',payload),path
         screens={p for p in paths if p.startswith('docs/images/')}
-        assert len(screens)==9 and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
+        assert len(screens)==12 and {'docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
         for image in screens:
             assert z.read(image)==Path(image).read_bytes(),image
         assert '## インストール' in z.read('README.md').decode()

@@ -109,10 +109,11 @@ class ModelSwitch {
         if(device=="cpu"||device=="gpu"||device=="yes")return device;
         return object.Equals(Field(row,"visionEnabled"),true)?"yes":null;
     }
-    static dynamic Local(Dictionary<string,object> args){
+    static dynamic Local(Dictionary<string,object> args,string release=null){
         bool load=args!=null;
-        var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+HostPort+"/api/native"+(load?"/operations":""));
+        var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+HostPort+"/api/native"+(load?"/operations":release!=null?"/instances/"+release+"/unload":""));
         req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;
+        if(release!=null){req.Method="POST";req.ContentLength=0;}
         if(load){
             byte[] body=Utf.GetBytes(Json.Serialize(new{kind="load",args=args}));
             req.Method="POST";req.ContentType="application/json";req.ContentLength=body.Length;
@@ -154,16 +155,18 @@ class ModelSwitch {
         }
         bool busy=false;
         var live=new List<string>();
+        var ids=new Dictionary<string,string>();
         var actual=new Dictionary<string,object>();
         foreach(dynamic j in state["jobs"])if(j["state"]=="running")busy=true;
         foreach(Dictionary<string,object> i in state["instances"]){
-            if(object.Equals(i["status"],"loading"))busy=true;
+            if(!object.Equals(i["status"],"ready"))busy=true;
             if(!object.Equals(i["status"],"ready"))continue;
             string id=(string)i["model"];
             live.Add(id);
             if(!installed.ContainsKey(id))continue;
             var m=installed[id];
             string instance=Field(i,"id") as string;
+            if(instance!=null)ids[id]=instance;
             string profile=Profile(i)??Profile(m)??"work";
             string vision=Vision(m);
             if(object.Equals(Field(i,"vision"),false))vision="no";
@@ -180,7 +183,16 @@ class ModelSwitch {
             }
             if(instance!=null&&instance!=lastRemote&&!busy)reference[id]=settings;
         }
-        if(command=="list")return new{models=names,live=live,busy=busy,actual=actual,reference=reference,drafting=drafting,images=images};
+        if(command=="list")return new{models=names,live=live,busy=busy,instances=ids,actual=actual,reference=reference,drafting=drafting,images=images};
+        if(command.StartsWith("unload:",StringComparison.Ordinal)){
+            string instance=command.Substring(7);
+            if(busy||live.Count!=1||!ids.ContainsKey(live[0])||ids[live[0]]!=instance||
+               !System.Text.RegularExpressions.Regex.IsMatch(instance,@"\A[a-z0-9-]+\z"))
+                return new{error="処理中、複数起動中、または読み込み状態が変わりました。一覧を更新してください。"};
+            Local(null,instance);
+            pending=null;pendingPicture=null;
+            return new{accepted=true};
+        }
         string target=command.StartsWith("load:")?command.Substring(5):"";
         string picture=null;
         if(target.StartsWith("@image/on/")||target.StartsWith("@image/off/")){
@@ -316,7 +328,7 @@ class ModelSwitch {
             listener.Start();
             new System.Threading.Thread(()=>Listen(listener)){IsBackground=true}.Start();
             new System.Threading.Thread(Discover){IsBackground=true}.Start();
-            var form=new Form{Text="Strata Model Switch",ClientSize=new Size(500,355),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Yu Gothic UI",10)};
+            var form=new Form{Text="Strata Model Switch v2（アンロード対応）",ClientSize=new Size(500,355),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Yu Gothic UI",10)};
             var ips=new List<string>();
             foreach(var ip in Dns.GetHostAddresses(Dns.GetHostName()))if(LocalIP(ip)&&!IPAddress.IsLoopback(ip))ips.Add(ip.ToString());
             var state=new Label{Left=18,Top=46,Width=468,Height=26};
@@ -349,7 +361,7 @@ class ModelSwitch {
             form.Controls.AddRange(new Control[]{new Label{Left=18,Top=14,Width=462,Text="LAN  "+String.Join("  /  ",ips),AutoEllipsis=true},state,code,renew,allow,local,lan,native,new Label{Left=18,Top=179,Width=100,Text="ローカルポート"},new Label{Left=241,Top=179,Width=84,Text="共有ポート"}});
             const string run=@"Software\Microsoft\Windows\CurrentVersion\Run", name="StrataModelSwitchRemote";
             var auto=new CheckBox{Left=18,Top=255,Width=400,Text="Windowsへのサインイン時に自動起動する"};
-            using(var k=Registry.CurrentUser.OpenSubKey(run))auto.Checked=k!=null&&k.GetValue(name)!=null;
+            using(var k=Registry.CurrentUser.OpenSubKey(run))auto.Checked=k!=null&&String.Equals(k.GetValue(name) as string,"\""+Application.ExecutablePath+"\" /tray",StringComparison.OrdinalIgnoreCase);
             auto.CheckedChanged+=(s,e)=>{
                 using(var k=Registry.CurrentUser.CreateSubKey(run)){
                     if(auto.Checked)k.SetValue(name,"\""+Application.ExecutablePath+"\" /tray");
@@ -366,7 +378,11 @@ class ModelSwitch {
                 if(args.Length>0&&args[0]=="/tray")form.Shown+=(s,e)=>form.Hide();
                 Application.Run(form);
             }
-        }catch(Exception e){MessageBox.Show("起動できません。二重起動とセカンドPCのIPアドレスを確認してください。\n"+e.Message,"Strata モデル切り替え");}
+        }catch(SocketException e){
+            MessageBox.Show(e.SocketErrorCode==SocketError.AddressAlreadyInUse?
+                "ポート "+Port+" はすでに使用中です。更新版を起動済みの場合は、この画面を閉じてください。Strata Chat のモデル画面で接続状態を確認できます。":
+                "補助アプリの待ち受けを開始できません。\\n"+e.Message,"Strata モデル切り替え");
+        }catch(Exception e){MessageBox.Show(e.Message,"Strata モデル切り替え");}
     }
 #endif
 #endif

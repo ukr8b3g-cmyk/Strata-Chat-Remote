@@ -32,7 +32,7 @@ let browser;
  await snap('chat-home');
  await p.click('#connection');await p.click('#editConnection');
  await snap('chat-connection');await p.click('#network [data-close]');
- await p.click('#prefs');await p.evaluate(()=>$('ttsEngine').closest('.row').previousElementSibling.scrollIntoView({block:'start'}));await snap('chat-voices');await p.click('#settings [data-close]');
+ await p.click('#prefs');await require('./settings_nav.cjs')(p)('voice');await p.evaluate(()=>$('ttsEngine').closest('.row').previousElementSibling.scrollIntoView({block:'start'}));await snap('chat-voices');await p.click('#settings [data-close]');
  if(process.env.TEST_LM_LAN){
   await p.click('#connection');await p.locator('#serverList button').nth(2).click();
   await p.fill('#address',process.env.TEST_LM_LAN);await p.click('#saveKey');

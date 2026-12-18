@@ -15,6 +15,12 @@ class ServerHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_POST(self):
+        self.server.payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'data: [DONE]\n\n')
+
     def do_GET(self):
         auth = self.headers.get('Authorization')
         self.server.received.append(auth)
@@ -75,6 +81,16 @@ class Endpoints(unittest.TestCase):
                     app.generate(dict(job='stale',endpoint='lm-local'),lambda x:None)
                 with self.assertRaisesRegex(ValueError,'選択したモデル'):
                     app.generate(dict(job='gone',endpoint='lm-lan',model='missing'),lambda x:None)
+                args = dict(job='sampling',model='qwen3.5-2b',messages=[dict(role='user',content='test')],
+                            temperature=0.1,top_p=1,top_k=50,repeat_penalty=1.1,max_tokens=0,reasoning_effort='none')
+                app.generate(args,lambda x:None)
+                self.assertEqual([srv.payload[k] for k in ('temperature','top_p','top_k','repeat_penalty')],[0.1,1,50,1.1])
+                with self.assertRaisesRegex(ValueError,'ペナルティ'):
+                    app.generate(dict(args,repeat_penalty=True),lambda x:None)
+                del args['repeat_penalty']
+                app.generate(dict(args,temperature=0.7,top_p=0.9,top_k=0),lambda x:None)
+                for key in ('top_k','repeat_penalty','max_tokens'):
+                    self.assertNotIn(key,srv.payload)
                 self.assertFalse(app.active)
             finally:
                 srv.shutdown()

@@ -7,6 +7,22 @@
       "sha": "33b87bec3b9bcc7d777b7ecdaebd2b987584883098e119949f9aaf40cb3ad25d"
     }
   ],
+  "haas15_q8": [
+    {
+      "file": "Haas-616M-ja-v1.5-Q8_0.gguf",
+      "url": "https://huggingface.co/Holy-fox/haas-ja-v1.5-GGUF/resolve/e15adeb0457df44b70fa6b0d3dfcd61d1126b516/Haas-616M-ja-v1.5-Q8_0.gguf",
+      "size": 657966144,
+      "sha": "c57c9308c93782a06dafca57431ca265fe67f7f5c912935d37126f5c89af6518"
+    }
+  ],
+  "haas15_q4": [
+    {
+      "file": "Haas-616M-ja-v1.5-Q4_K.gguf",
+      "url": "https://huggingface.co/Holy-fox/haas-ja-v1.5-GGUF/resolve/e15adeb0457df44b70fa6b0d3dfcd61d1126b516/Haas-616M-ja-v1.5-Q4_K.gguf",
+      "size": 353485888,
+      "sha": "7aa29c4727349bde79ffc8dfe4520d5dcfbab12d54c6c304e117b15edb15a50c"
+    }
+  ],
   "haas": [
     {
       "file": "haas-ja-ternary.safetensors",

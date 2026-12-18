@@ -3,6 +3,8 @@ import hashlib,json,urllib.request as http,concurrent.futures
 from pathlib import Path
 repos={
 'cpu':('sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF','555e378bc9b97d75ea17888bfc2c03dcd256d479',['Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf']),
+'haas15_q8':('Holy-fox/haas-ja-v1.5-GGUF','e15adeb0457df44b70fa6b0d3dfcd61d1126b516',['Haas-616M-ja-v1.5-Q8_0.gguf']),
+'haas15_q4':('Holy-fox/haas-ja-v1.5-GGUF','e15adeb0457df44b70fa6b0d3dfcd61d1126b516',['Haas-616M-ja-v1.5-Q4_K.gguf']),
 'haas':('StudioYebisu-ship-it/Haas-ja-v1.0-Ternary','ca524571ffb88d048abf3fba3211e2e2d1fad9e4',['haas-ja-ternary.safetensors']),
 'whisper':('Systran/faster-whisper-base','ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66',['config.json','model.bin','tokenizer.json','vocabulary.txt']),
 'codec':('Aratako/Semantic-DACVAE-Japanese-32dim','47376ee24834d7a05a48ebabfe3cde29b3c5e214',['weights.pth']),

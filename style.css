@@ -399,3 +399,121 @@ header>#prefs{flex:none;white-space:nowrap}
 #params #configNote{line-height:1.6;color:var(--dim);overflow-wrap:anywhere}
 #params #configPreset,#params #readScope{min-width:0;max-width:100%}
 #stopReading{margin-bottom:6px;font-size:13px}
+
+#params .samplingGrid{grid-template-columns:1fr 1fr 1fr 1.6fr}
+#lmInfo:not([hidden]),#resident:not([hidden]),#residents{display:grid;gap:10px}
+#lmInfo .grid{grid-template-columns:1fr 1fr}
+#lmInfo .grid select{display:block;width:100%;margin-top:5px}
+@supports (appearance:base-select){#lmInfo .grid select{display:flex}}
+#residents .row{gap:10px}
+#residents span,#modelActionStatus,#samplingHint{overflow-wrap:anywhere}
+#residents button{flex:none}
+#modelActionStatus:empty{display:none}
+@media(max-width:560px){#params .samplingGrid{grid-template-columns:1fr 1fr}#params .samplingGrid label:last-child{grid-column:auto}#residents .row{flex-wrap:wrap}}
+
+/* Settings: only the selected page scrolls, with persistent navigation and actions. */
+#settings{width:min(908px,95vw);height:min(792px,92dvh);overflow:hidden}
+#settings[open]{max-height:94dvh}
+#settings>.title{padding:13px 18px 13px 24px;gap:12px;flex:none}
+#settingsTitle{white-space:nowrap}
+#settings .prefSearch{position:relative;display:flex;align-items:center;background:var(--side);color:var(--dim);border:1px solid var(--line);border-radius:10px;gap:8px;padding:0 11px;width:280px;min-width:0;margin-left:auto}
+#settings .prefSearch:focus-within{border-color:var(--accent)}
+#prefQuery{outline:none;color:var(--ink);width:100%;height:36px}
+#prefResults{position:absolute;top:calc(100% + 6px);right:0;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:5px;width:min(415px,78vw);box-shadow:0 10px 26px #0004;max-height:45dvh;overflow:auto}
+#prefResults button{width:100%;text-align:left;justify-content:space-between;color:var(--ink)}
+#prefResults small{color:var(--dim);flex:none}
+#prefResults p{margin:10px}
+#params,.prefLayout{flex:1;min-height:0}
+.prefLayout{display:grid;grid-template-columns:208px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#prefNav{position:relative;background:var(--side);border-right:1px solid var(--line);padding:12px;overflow:auto;scrollbar-width:thin}
+#prefNav .prefGroup{margin:10px 11px 4px;font-size:12px;font-weight:600;color:var(--dim);letter-spacing:.07em}
+#prefNav .prefGroup:first-child{margin-top:0}
+#prefNav button{width:100%;justify-content:flex-start;padding:5px 11px;gap:11px;margin-bottom:1px;white-space:nowrap}
+#prefNav button[aria-current]{color:var(--accent);background:var(--tint);font-weight:650}
+#prefNav .ico{width:17px;height:17px}
+#params .fields{padding:22px 30px 30px;scrollbar-width:thin;scrollbar-gutter:stable}
+.prefPage{display:flex;flex-direction:column;gap:11px;min-width:0;overflow-wrap:anywhere}
+#params .prefPage h3{font-size:19px;font-weight:650;margin:0 0 6px;color:var(--ink);outline:none}
+#params h4{margin:5px 0 0;border-top:1px solid var(--line);padding-top:13px;font-size:14px;color:var(--accent)}
+#params .prefPage small,#params .prefPage p{font-size:13px;color:var(--dim);line-height:1.68;margin:0}
+#params .prefPage :is(p,small):empty{display:none}
+#params .prefPage .warn{color:var(--danger)}
+#params .prefPage .row+:is(p,small){margin-top:-7px}
+#params .prefPage .row:has(input[type=checkbox])+:is(p,small){margin-left:31px}
+#params .prefPage input[type=checkbox]{margin:2px 4px 2px 1px}
+#params .prefPage .row>select{min-width:min(45%,230px);max-width:63%}
+#params .prefPage .row:has(>select){justify-content:space-between}
+.prefPair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.prefPair label{display:block;margin-bottom:6px}
+#params .pageLink{color:var(--accent);padding:6px 0;align-self:flex-start}
+#params .pageLink::after{content:'›';font-size:18px;line-height:1}
+#params .actions{flex:none;padding:12px 22px}
+#params .actions .primary{min-width:92px}
+#settingsJump{display:none}
+@media(max-width:730px){
+ .prefLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ #prefNav{display:none}
+ #settingsJump{display:block;margin:12px 16px 0}
+ #sectionJump{width:100%}
+ #settings>.title{padding:10px 12px 10px 16px;gap:7px}
+ #prefResults{right:-40px;width:min(420px,86vw)}
+ #settingsTitle{font-size:16px}
+ #params .fields{padding:16px}
+ #params .prefPage h3{font-size:16px;margin-bottom:0}
+ #params .prefPage .row>select{max-width:100%}
+ #params .actions{padding:9px;gap:2px}
+ #params .actions button{font-size:13px;padding:8px}
+ #params .actions .primary{min-width:58px}
+}
+@media(max-width:465px){.prefPair{grid-template-columns:1fr;gap:10px}}
+
+#params #ttsPreview{color:var(--accent);background:var(--tint);align-self:flex-start;padding:7px 18px}
+#params .prefPage .row:has(>.pageLink){gap:20px}
+#params .prefPage #samplingHint{color:var(--dim)}
+@media(max-width:560px){
+ #params .prefPage .row>select{width:100%;min-width:0}
+ #params .prefPage .row:has(>select){gap:4px}
+ #params .samplingGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #params .samplingGrid label:last-child{grid-column:1/-1}
+ #params .prefPage h3{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
+@media(max-width:375px){#params .configTools{gap:3px}#params .configTools button{padding:6px}}
+
+/* Make the operation that applies a model distinct from dismissing the dialog. */
+#picker[open]{display:flex;flex-direction:column;max-height:94dvh}
+#picker>.fields{min-height:0;overflow:auto;gap:8px;padding-block:14px}
+#picker #modelInfo{margin:0 0 5px}
+#picker #modelId:empty{display:none}
+#picker>.title,#picker>.actions{flex:none}
+#picker .loadHeader{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;border-top:1px solid var(--line);padding-top:12px}
+#picker .loadHeader h3{border:0;padding:0}
+#lmInfo .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+#lmInfo label{color:var(--dim)}
+#lmInfo select{color:var(--ink)}
+#lmLoadHint,#unloadHint{font-size:13px;line-height:1.6}
+#picker .actions button,#picker :is(#lmReset,#unpair),#check,#params :is(#restoreAuto,#restoreSampling,#ttsPreview,#readingTest,#actingTest,#storeVoice,#updateVoice,#designVoice,#editDesign,#favorite,#scriptExample,#castPlay,#historyBackup,#historyRestore,#ttsRelease,#settingsPacks),#voiceAI,#diagnose{
+ background:var(--side);color:var(--ink);border:1px solid color-mix(in srgb,var(--dim) 42%,var(--line));padding:7px 11px;font-weight:600}
+#picker #lmReset{padding:5px 9px;font-size:13px;gap:5px}
+#picker #lmReset svg{width:15px;height:15px}
+#picker :is(#lmLoad,#loadInstalled,#pairButton),#params #configSave{background:var(--accent);color:var(--side);font-weight:700;min-height:42px}
+#loadInstalled,#params .samplingReset button{flex:1 1 auto}
+#params .samplingReset{gap:8px;flex-wrap:wrap}
+#residents .row{padding:9px 11px;background:var(--side);border:1px solid var(--line);border-radius:10px}
+#residents span{flex:1 1 130px;min-width:0}
+#residents button,#params :is(#configDelete,#removeVoice),#forget{border:1px solid color-mix(in srgb,var(--danger) 50%,transparent);color:var(--danger);padding:6px 10px;margin-left:auto}
+#params #reset{color:var(--danger)}
+#picker :is(#lmLoad,#loadInstalled,#pairButton):disabled{opacity:1;background:var(--wash);color:var(--dim)}
+#picker :is(#lmLoad,#loadInstalled,#residents button)[aria-busy=true]:disabled{opacity:1;color:var(--accent)}
+#picker button[aria-busy=true]::before{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+@media(prefers-reduced-motion:no-preference){#picker button[aria-busy=true]::before{animation:modelSpin .8s linear infinite}}
+@keyframes modelSpin{to{transform:rotate(1turn)}}
+#modelActionStatus:not(:empty){background:var(--tint);color:var(--accent);border-radius:8px;padding:8px 12px;margin:0}
+#modelActionStatus[data-state=error]{background:var(--side);color:var(--danger)}
+#picker button:not(.icon):enabled:hover,#params button:enabled:not(.icon):not([role=tab]):hover,#check:enabled:hover{box-shadow:inset 0 0 0 2px var(--accent);filter:brightness(1.08)}
+@media(max-width:480px){
+ #picker .loadHeader h3{font-size:14px}
+ #picker .actions button{padding:7px 10px}
+ #picker #lmReset{margin-left:auto}
+ #params .samplingReset button{flex-basis:100%}
+ #picker #installedPanel>.row{flex-wrap:wrap}
+}
