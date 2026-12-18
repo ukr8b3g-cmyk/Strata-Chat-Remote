@@ -20,8 +20,10 @@
 #references .refClip label{grid-template-columns:auto 1fr;align-items:center;flex:1 1 160px;overflow-wrap:anywhere;cursor:pointer}
 #references .refClip small{grid-column:2}
 #references .refClip .row{margin:0}
-#avatarToggle{font-size:.86rem;white-space:nowrap}
-#avatarToggle[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+#avatarToggle,#emojiToggle{font-size:.86rem;white-space:nowrap}
+#emojiToggle{font-size:13px;padding:7px 8px;border-radius:10px}
+@media(max-width:570px){#emojiToggle{font-size:12px;padding:6px 4px}}
+#avatarToggle[aria-pressed=true],#emojiToggle[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 #designer[open]{display:flex;flex-direction:column;width:min(630px,95vw);max-height:92dvh}
 #designer .fields{min-height:0;overflow:auto}
 #designer .fields>*{flex-shrink:0}

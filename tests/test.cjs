@@ -267,7 +267,7 @@ let browser;
    $('talkVoice').value=id;$('talkVoice').dispatchEvent(new Event('change'));
    return voiceProfile(opts).tts;
   },id);
-  const talk=text=>p.evaluate(async text=>{await send(false,{owner:{},text,voiceSettings:{...opts},style:{instruction:'音声会話用の返答です。要点と理由を、長くても3〜4文、合計120字程度で返してください。耳で聞きやすい自然な話し言葉で、前置き、質問の復唱、見出し、表、長い列挙は省きます。'}})},text);
+  const talk=text=>p.evaluate(async text=>{await send(false,{owner:{output:{}},text,voiceSettings:{...opts},style:{instruction:'音声会話用の返答です。要点と理由を、長くても3〜4文、合計120字程度で返してください。耳で聞きやすい自然な話し言葉で、前置き、質問の復唱、見出し、表、長い列挙は省きます。'}})},text);
   assert.equal((await select('osaka')).speaker,'osaka');
   reply='合言葉は青い風船やで。いつでも聞くで。';await talk('合言葉は青い風船です。覚えてね。');
   assert.match(chats.at(-1)[0].content,/大阪弁/);
@@ -311,7 +311,7 @@ let browser;
    return r.fulfill({body:'{"done":true}\n'});
   });
   const talk=()=>p.evaluate(async()=>{
-   await send(false,{owner:{},text:'こんにちは',voiceSettings:{...opts}});
+   await send(false,{owner:{output:{}},text:'こんにちは',voiceSettings:{...opts}});
    return current.messages.at(-1).content;
   });
   await click('#prefs');await goSettings('chat');await p.uncheck('#autoName');
@@ -375,9 +375,9 @@ let browser;
   const question='図書館の特徴を5つ挙げて';
   await p.fill('#prompt',question);await p.press('#prompt','Enter');
   await p.waitForFunction(()=>!job&&current?.messages.length===2);
-  assert.deepEqual(sent[0].map(m=>m.content),['指定された形式で回答',question]);
+  assert.deepEqual(sent[0].map(m=>m.content),['指定された形式で回答\n回答の文章には絵文字を使わないでください。コードやURLは原文を保ってください。',question]);
   await p.evaluate(async()=>{
-   await send(false,{owner:{},text:'続きを教えて',voiceSettings:opts});
+   await send(false,{owner:{output:{}},text:'続きを教えて',voiceSettings:opts});
    const answer=current.messages.at(-1);
    answer.content='1. 集中しやすい空間が広がるにゃー。\n2. 景色を眺めて過ごせるにゃー。\n3. 利用できるんだにゃー。\n4. 支えているにゃー。\n5. 出会いが生まれるんだにゃー。';
    await save(current);
@@ -499,7 +499,7 @@ let browser;
    }
    return n;
   });
-  console.log('voice matrix',count);assert.equal(count,75264);
+  console.log('voice matrix',count);assert.equal(count,65*3*2*7*14*2); // voices × genders × modes × dialects × endings × tone
   const conflicts=await p.evaluate(()=>{
    const profile=extra=>voiceProfile({...opts,ttsEnding:'',ttsGender:'male',ttsCharacter:'osaka',ttsStyle:'character',ttsPreset:'character',...extra});
    return [profile({}),profile({ttsStyle:'custom',ttsStyleCustom:'女性の声、京都弁でやさしく',ttsDialect:'standard'}),
@@ -549,8 +549,8 @@ let browser;
    if(id!=='nanoda')assert.doesNotMatch(call.text,/なのだ/);
    await saveSettings();
    output='準備万端'+label+'！';
-   await p.evaluate(async()=>{await send(false,{owner:{},text:'今日はどう？',voiceSettings:opts})});
-   await p.waitForFunction(n=>!job&&current?.messages.length===n,2*speechCalls.length).catch(async e=>{
+   await p.evaluate(async()=>{await send(false,{owner:{output:{}},text:'今日はどう？',voiceSettings:opts})});
+   await p.waitForFunction(n=>!job&&current?.messages.length===n,2*chats.length).catch(async e=>{
     console.log(id,speechCalls.length,chats.length,errors,await p.evaluate(()=>[current?.messages.length,$('notice').textContent,$('prompt').value]));throw e;
    });
    const msgs=chats.at(-1);
@@ -1324,7 +1324,7 @@ let browser;
     await goSettings('voice');if(id==='off')await p.uncheck('#ttsTone');else await p.selectOption('#ttsCharacter',id);
     await saveSettings();
    }
-   const [req]=await Promise.all([p.waitForRequest('**/chat'),p.evaluate(async()=>{await send(false,{owner:{},text:'もう少し教えて',voiceSettings:opts})})]);
+   const [req]=await Promise.all([p.waitForRequest('**/chat'),p.evaluate(async()=>{await send(false,{owner:{output:{}},text:'もう少し教えて',voiceSettings:opts})})]);
    const msgs=req.postDataJSON().messages;
    assert.equal(msgs[0].content.includes('メイド'),id==='maid');
    assert.equal(msgs[0].content.includes('大阪弁'),id==='osaka');

@@ -1124,9 +1124,45 @@ function voiceAddress(text,key,userName,streaming=false){
  return text.replace(after,(_,space,g,punct)=>space+g+(userName?'、'+userName:'')+punct)
   .replace(before,(_,space)=>space+(userName?userName+'、':''));
 }
+// Keep the original reply in history. Filtering is reversible and never changes the user's input.
+let showEmoji=localStorage.getItem('showReplyEmoji')==='on';
+function syncEmojiButton(){
+ const b=$('emojiToggle');
+ b.setAttribute('aria-pressed',String(showEmoji));
+ b.textContent='絵文字 '+(showEmoji?'オン':'オフ');
+}
+syncEmojiButton();
+$('emojiToggle').onclick=()=>{
+ showEmoji=!showEmoji;
+ localStorage.setItem('showReplyEmoji',showEmoji?'on':'off');
+ syncEmojiButton();
+ render();
+};
+// Match whole sequences, including flags, skin tones and joined faces. Leave plain 1, #, © and arrows alone.
+const emojiSequence=/(?:[#*0-9]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}|[\p{Extended_Pictographic}]\uFE0F|[❤♥☺☹])\uFE0F?(?:\p{Emoji_Modifier}|[\u{E0020}-\u{E007E}]+\u{E007F}?)?(?:\u200D\p{Extended_Pictographic}?\uFE0F?\p{Emoji_Modifier}?)*)+/gu;
+function replyProse(text){
+ if(showEmoji)return text;
+ return text.split(/(\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60[^\x60\n]*(?:\x60|(?=\n|$))|https?:\/\/[^\s)」』。！？]+)/g)
+  .map((part,i)=>i%2?part:part.replace(emojiSequence,'')).join('');
+}
+// A display-only accent for models that ignore the emoji instruction.
+function replyAccent(question,text){
+ if(!text.trim()||text.replace(emojiSequence,'')!==text)return '';
+ const both=question+'\n'+text;
+ if(/https?:\/\/|\x60|^\s*(?:[#>|{\[]|[-*+] |\d+[.)] )|翻訳|訳し|訳して|英訳|和訳|引用|原文|そのまま出力|コード|数式|コマンド|のみで|だけで答|形式|json|csv|html|translate|verbatim|code block/im.test(both))return '';
+ if(/絵文字.{0,16}(?:なし|無し|不要|使わ|付けな|つけな|いらな|抜き|入れな|禁止|控え|やめ|オフ|出さな)|(?:no|without|avoid|don't use) emojis?/i.test(question))return '';
+ if(/つらい|辛い|苦し|悲し|亡く|死|自傷|事故|事件|病気|痛い|災害|地震|緊急|深刻|不安|怖い|悩み|ごめん|申し訳|お悔やみ|お大事|エラー|失敗|sorry|tragedy|grief|emergency/i.test(both))return '';
+ if(/おめでとう|合格した|congratulations/i.test(both))return '🎉';
+ if(/散歩|公園|自然|草花/.test(both))return '🌿';
+ if(/晴れ|快晴/.test(both))return '☀️';
+ if(/音楽|メロディ|歌う/.test(both))return '🎵';
+ if(/こんにちは|おはよう|こんばんは|hello|good morning/i.test(both))return '👋';
+ if(/ありがとう|嬉し|うれし|楽しい|thanks/i.test(both))return '😊';
+ return /[。？！!?～〜♪ぁ-んァ-ンー]$/.test(text.trimEnd())?'💬':'';
+}
 function messageText(m){
  const text=m.content||'';
- if(m.role!=='user')return cleanReply(text);
+ if(m.role!=='user')return replyProse(cleanReply(text));
  const urls=Array.isArray(m.query)?m.query:[m.query];
  const missing=urls.filter(u=>typeof u==='string'&&/^https?:\/\/\S+$/i.test(u)&&!text.includes(u));
  return [...new Set(missing),text].join('\n');
@@ -1404,7 +1440,7 @@ function neutralHistory(m,text){
 }
 // Keep source numbers in the transcript. Strip them before sentence counting and inflection.
 function spokenProse(text){
- return cleanReply(text)
+ return replyProse(cleanReply(text))
   .replace(/(\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60[^\x60\n]*\x60)|[ \t　]*(?:\*{2})?[\[［【][ \t　]*[0-9０-９]+(?:[ \t　]*[,，、\-–—〜～][ \t　]*[0-9０-９]+)*[ \t　]*[\]］】](?:\(https?:\/\/[^\s)]*\))?(?:\*{2})?/g,
    (match,code)=>code||'')
   .replace(/[ \t　]+(?=[。！？!?、])/g,'').trim();
@@ -1919,7 +1955,7 @@ let visibleChat,visibleRows=[],visibleFormat;
 const rowFields=['content','thinking','model','stats','note','web','query','images','live','role'];
 function render(){
  const log=$('messages'),rows=current?.messages||[];
- const view=[opts.showStats,opts.expandThought,!!config?.tts].join('|');
+ const view=[showEmoji,opts.showStats,opts.expandThought,!!config?.tts].join('|');
  let keep=0;
  if(current===visibleChat&&visibleFormat===view){
   while(keep<Math.min(visibleRows.length,rows.length)-1){
@@ -1955,7 +1991,19 @@ function render(){
   }
   const content=node('div','text');
   const text=messageText(m);
-  if(user)userText(content,text);else if(m.live)content.textContent=text;else format(content,text);
+  if(user)userText(content,text);else if(m.live)content.textContent=text;
+  else if(!showEmoji&&!text.trim()&&m.content?.trim())content.append(node('small','','絵文字のみの返信です。「絵文字」をオンにすると表示できます。'));
+  else{
+   format(content,text);
+   if(showEmoji&&m.role==='assistant'&&!m.note&&!m.web&&m.model!=='Strata Chat'){
+    const icon=replyAccent(rows[i-1]?.content||'',text);
+    if(icon){
+     const badge=node('span','reply-emoji',' '+icon);
+     badge.title='絵文字オンのため、アプリが表示用に追加しました';
+     content.append(badge);
+    }
+   }
+  }
   el.append(content);
   if(m.web)el.append(references(m.web));
   const tools=node('div','tools');
@@ -2011,7 +2059,7 @@ $('export').onclick=()=>{
 function busy(v){
  $('model').disabled=v||!$('model').options.length;
  $('refresh').disabled=v;
- for(const id of ['new','attach','effort','prefs','mic','web'])$(id).disabled=v;
+ for(const id of ['new','attach','effort','prefs','mic','web','emojiToggle'])$(id).disabled=v;
  lockHeader(v);
  if(window.voiceTalk?.active?.())$('mic').disabled=true;
  desk.queueState();
@@ -2114,6 +2162,9 @@ async function send(retry=false,voiceTurn=null){
   });
   desk.compact(messages);
   const rules=[opts.system.trim()];
+  rules.push(showEmoji
+   ?'通常の会話では短い返事でも、内容に合う絵文字を文末に1つ添えてください。コード、引用、翻訳、指定の書式、深刻な話題には付けず、ユーザーの指示を優先してください。'
+   :'回答の文章には絵文字を使わないでください。コードやURLは原文を保ってください。');
   if(resetVoice)rules.push('以前のキャラクター設定は終了しました。過去の回答は内容だけを参照し、一人称、呼び名、方言、語尾、性格を引き継がない。'+(profile.key?'':'現在は通常の自然な標準語の丁寧体で答える。ユーザーの文体指定を優先する。'));
   if(profile.key){
    answer.voicePersona=profile.key;
@@ -2144,7 +2195,12 @@ async function send(retry=false,voiceTurn=null){
    frame=0;
    if(!answer.live||!el.isConnected)return;
    if(thoughtDelta){think.hidden=false;think.lastChild.append(thoughtDelta);thoughtDelta=''}
-   if(textDelta){body.append(textDelta);textDelta=''}
+   if(textDelta){
+    // A variation selector or joiner can complete an emoji from the previous chunk.
+    if(!showEmoji&&/[\p{Emoji_Presentation}\uFE0F\u20E3\u200D❤♥☺☹]/u.test(textDelta))body.textContent=replyProse(answer.content);
+    else body.append(textDelta);
+    textDelta='';
+   }
    info.textContent=(answer.content?'生成中':'思考中')+(opts.showStats?' · '+((performance.now()-start)/1000).toFixed(1)+' 秒':'');
    scroll();
   }
