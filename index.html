@@ -1,0 +1,320 @@
+<!doctype html><html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="session" content="__SESSION__"><title>Strata Chat Remote</title>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><script defer src="/characters.js"></script><script defer src="/acting.js"></script><script defer src="/app.js"></script><script defer src="/extras.js"></script><script defer src="/setup.js"></script><script defer src="/studio.js"></script><script defer src="/reference.js"></script><script defer src="/media.js"></script><script defer src="/voice_talk.js"></script><link rel="stylesheet" href="/studio.css">
+</head><body>
+<aside id="side">
+<div class="brand"><img src="logo.svg" width="34" alt="">Strata Chat<button class="icon" id="collapse" data-i="panel" title="サイドバーを閉じる"></button></div>
+<button id="new" data-i="plus">新しいチャット</button>
+<form id="historySearch" role="search" class="search" data-i="search" autocomplete="off"><input id="search" name="historyQuery" type="search" autocomplete="off" placeholder="履歴を検索" aria-label="履歴を検索" disabled></form>
+<div id="batch" class="row" hidden><button id="clearChecks">選択解除</button><button id="deleteChecks" class="warn"></button></div>
+<select id="folderFilter" aria-label="フォルダーで絞り込み" hidden></select>
+<nav id="history" aria-label="チャット履歴"></nav>
+<small id="usage" hidden></small></aside>
+<button id="shade" aria-label="サイドバーを閉じる"></button>
+<main>
+<header><button class="icon" id="expand" title="履歴を表示" data-i="panel"></button>
+<div class="serverBar" role="group" aria-label="接続先とモデル">
+<button id="connection" class="dropTrigger" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="serverMenu">
+<span class="signal" id="signal"></span><span class="dropText"><small>接続先<span id="state" role="status">接続を確認中</span></small><strong id="host">接続先を選択</strong></span><span class="smallHost" aria-hidden="true" data-i="pc"></span></button>
+<button id="chooseModel" class="dropTrigger" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="modelMenu" data-i="cube">
+<span class="dropText"><small>モデル</small><strong id="modelLabel">モデルを選択</strong></span></button>
+<button id="refresh" class="icon" title="モデル一覧を更新" data-i="retry" disabled></button>
+</div>
+<div id="serverMenu" popover class="headerMenu" role="menu" aria-label="接続先">
+<div id="serverList" role="group" aria-label="サーバー"></div>
+<button id="editConnection" role="menuitem" data-i="gear">接続設定</button>
+</div>
+<div id="modelMenu" popover class="headerMenu" role="menu" aria-label="モデル">
+<div id="quickModels" role="group" aria-label="モデル一覧"></div>
+<button id="modelSettings" role="menuitem" data-i="sliders">モデルの読み込み・設定</button>
+</div>
+<div class="spacer"></div>
+<button id="export" data-i="download" title="Markdownで保存" class="icon"></button>
+<button id="prefs" data-i="sliders" title="チャット設定">チャット設定</button><button id="exitApp" title="アプリを完全に終了" hidden>終了</button></header>
+<div id="viewport">
+<section id="welcome">
+<svg class="scene" viewBox="0 0 440 146" aria-hidden="true">
+<defs><linearGradient id="mist" x2="0" y2="1"><stop stop-color="#5abdb2"/><stop offset="1" stop-color="#15272b"/></linearGradient><linearGradient id="moon" x2="0" y2="1"><stop stop-color="#baf8e4"/><stop offset="1" stop-color="#41afab"/></linearGradient><linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".24" stop-color="white"/><stop offset=".76" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="edge"><rect width="440" height="146" fill="url(#fade)"/></mask></defs>
+<g mask="url(#edge)">
+<circle cx="239" cy="61" r="43" fill="url(#moon)"/>
+<g fill="#91c7bd"><circle cx="139" cy="30" r="1.4"/><circle cx="94" cy="62" r="1"/><circle cx="299" cy="19" r="1"/><circle cx="330" cy="48" r="1.5"/><circle cx="177" cy="14" r=".8"/></g>
+<path fill="url(#mist)" d="M0 96 64 74 90 78 130 54 140 56 151 50 166 58 194 31 227 62 241 66 254 58 284 80 319 61 341 72 364 68 440 102V110H0Z"/>
+<path fill="#23555a" d="m194 31-9 26-15 15 10-4-25 22 49-20 8-12 15 4Zm-64 23-4 14-22 14 36-12 11-20-11 6Z"/>
+<path fill="#17383e" d="M0 78 65 75 116 91 153 82 183 91 211 88 251 75 284 51 297 58 315 54 365 78 405 62 440 84V110H0Z"/>
+<path fill="#286068" d="m284 51-5 15-18 9-12 11-60 8 62-19Z"/>
+<path fill="#101b23" d="M0 70 75 89 128 85 170 99 220 105 285 90 317 89 373 71 440 85V110H0Z"/>
+<path stroke="#538d8e" stroke-linecap="round" d="M10 110H430M106 114H173M285 114H350M165 120H220M258 122H296M188 130H212M271 130H285"/>
+<path stroke="#80dec6" stroke-linecap="round" stroke-width="2" d="M213 113H264M227 117H255M231 121H248M222 126H242M236 131H250M230 136H239"/>
+</g></svg>
+<h1>今日は何をしましょうか？</h1>
+<p id="intro">Strata または LM Studio に接続してください。</p>
+<button id="setup" data-i="key" class="primary">接続設定を開く</button>
+<div class="examples">
+<button data-i="pencil" data-sample="次の文章を、意味を変えずに自然な日本語に整えてください。">文章を整える</button>
+<button data-i="lang" data-sample="次の文章を英語に翻訳してください。翻訳文だけを出力してください。">英語に翻訳</button>
+<button data-i="picture" data-sample="次のイメージをもとに、画像生成用の英語プロンプトを作成してください。構図、光、色、質感を具体的に描写してください。">プロンプト作成</button>
+</div></section>
+<article id="messages"></article>
+</div>
+<footer><div class="wrap"><div id="notice" role="status" hidden></div><button id="bottom" class="icon" hidden data-i="down" title="最新の回答へ"></button>
+<div id="compose"><div id="pictures" hidden></div>
+<textarea id="prompt" rows="2" placeholder="質問やURLを入力…" aria-label="メッセージ"></textarea>
+<div class="row" id="voiceTools" hidden><small id="voiceLabel"></small><button id="polishVoice" data-i="pencil">音声を補正</button><button id="undoVoice" hidden>原文に戻す</button></div>
+<div id="capture" hidden><span id="recordState" role="status"></span><canvas id="level" aria-label="マイクの波形" height="36"></canvas><time id="elapsed"></time><button id="discard" class="icon" data-i="x" title="音声入力を取り消す（Esc）"></button><button id="accept" class="icon" data-i="tick" title="音声入力を確定（Enter）"></button></div>
+<div id="pendingRow" class="row" hidden><span id="pendingInfo"></span><button type="button" id="queueText">予約送信</button><button type="button" id="undoQueue" hidden>予約取消</button></div>
+<div id="talkBox"><div id="voicePanel" hidden>
+<div class="row"><label>速さ <select id="talkRate" aria-label="会話の再生速度"></select></label><canvas id="voiceWave" height="30" width="180" aria-label="マイク音量"></canvas>
+<button type="button" id="talkMute" aria-pressed="false">ミュート</button><button type="button" id="talkCut">中断</button><button type="button" id="talkMini">ミニ表示</button></div>
+<div class="row"><label>間隔 <select id="pace"></select></label><label>応答中 <select id="barge"></select></label>
+<button type="button" id="talkCommit">今すぐ送信</button>
+</div>
+<div class="row"><label>声の名前 <select id="talkVoice" aria-label="会話のキャラクター"></select></label>
+<label>声 <select id="talkGender" aria-label="会話の声の性別"></select></label>
+<label>方言 <select id="talkDialect"></select></label>
+<label>発音 <select id="talkAccent"></select></label>
+<label>語尾 <select id="talkEnding" aria-label="会話の語尾"></select></label>
+<label class="row"><input type="checkbox" id="talkTone">口調を使う</label></div>
+<div class="row"><label>声の作り方 <select id="talkModeVoice" aria-label="会話中の声の作り方"></select></label><small id="talkEngineState" role="status"></small></div>
+<div class="row"><small id="talkProfile"></small><small id="talkDraft"></small></div>
+</div><div id="voiceTalkRow"><label class="select" id="voiceLengthLabel">返答<select id="voiceLength" aria-label="音声会話の返答の長さ">
+<option value="one">ひとこと</option><option value="short">短め</option><option value="normal" selected>標準</option><option value="detail">詳しく</option><option value="free">指定なし</option>
+</select></label><button type="button" id="voiceTalk" data-i="mic" aria-pressed="false"><span>音声会話</span></button><span id="voiceTalkState" role="status" aria-live="polite" hidden></span></div></div>
+<div class="bar"><button class="icon" id="attach" title="画像・文書・音声を添付" data-i="clip"></button><input type="file" hidden multiple id="file" accept="image/*,text/*,audio/*,.pdf,.docx,.txt,.md,.csv,.json,.js,.py,.html,.css,.yaml,.log,.webm">
+<button type="button" id="avatarToggle" aria-pressed="false" title="アバターの表示を切り替え">アバター</button>
+<button type="button" id="web" data-i="globe" aria-pressed="false" aria-label="Web検索">Web検索<span></span></button>
+<label class="select" data-i="think"><select aria-label="思考の深さ" id="effort"><option value="none">思考オフ</option><option value="low">思考・軽め</option><option value="medium">思考・標準</option><option value="high">思考・深め</option></select></label>
+<div class="spacer"></div><small id="count"></small><button id="mic" class="icon" data-i="mic" title="日本語で音声入力（このPCで文字起こし）"></button><button class="primary icon" id="send" title="送信" data-i="up"></button></div></div>
+<div class="hint"><span id="stats"></span><span id="readEngineState" hidden></span><span id="keys">Enter で送信　Shift + Enter で改行</span></div></div></footer>
+</main>
+<dialog id="network"><div class="title"><h2>接続設定</h2><button id="setupLang">English</button><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields">
+<label for="endpoint">接続先</label>
+<select id="endpoint"><option value="strata">Strata</option><option value="lm-local">LM Studio（このPC）</option><option value="lm-lan">LM Studio（セカンドPC）</option></select>
+<div class="row targets"><button id="useHere">このPC</button><button id="useLan">別のPC</button><button id="scan">LANで検出</button></div>
+<small id="targetHelp"></small><div id="servers" aria-live="polite"></div>
+<label for="address">Strata の API ベース URL または IPv4 アドレス</label>
+<div class="address"><input id="address" autocomplete="off" spellcheck="false" placeholder="http://…/v1"><input id="port" autocomplete="off" type="number" min="1" max="65535" aria-label="ポート"></div>
+<label id="keyLabel" for="secret">APIキー</label><input id="secret" autocomplete="off" type="password" placeholder="Strataで作成したキーを貼り付け">
+<p>キーはこのPCのWindowsユーザー用に暗号化して保存します。LAN内の通信にはHTTPを使うため、信頼できるネットワークでご利用ください。</p>
+<div id="result" role="status"></div>
+<button id="openPacks">音声機能と診断</button></div>
+<div class="actions"><button id="forget">キーを消去</button><div class="spacer"></div><button id="check">接続テスト</button><button class="primary" id="saveKey">確認して保存</button></div></dialog>
+<dialog id="packs">
+<div class="title"><h2>音声機能と診断</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields">
+<small id="hardware"></small>
+<p>音声機能は任意です。表示容量はモデルのみで、ライブラリの分は別途必要です。</p>
+<div id="packList"></div>
+<small>CPU版は WSL 2 の Ubuntu、GPU版は NVIDIA CUDA 対応環境が必要です。WSLの導入後は再起動し、Ubuntu の初期設定を済ませてください。</small>
+<button id="wslInstall">WSL と Ubuntu のセットアップを開始</button>
+<details><summary>モデルの保存先・共有設定</summary>
+<label for="folderPath">専用モデルフォルダ</label><input id="folderPath">
+<label for="studioPath">既存の Irodori-TTS Studio（任意）</label><input id="studioPath">
+<small>信頼できるローカル版を指定してください。指定先のPythonとエンジンを実行します。空欄で共有を解除します。既存モデルは移動しません。</small>
+<button id="saveFolder">保存先を適用</button></details>
+<div id="packStatus" role="status"></div>
+<pre id="diagnostic"></pre>
+</div>
+<div class="actions"><button id="diagnose">診断</button><button id="copyDiag" disabled>結果をコピー</button><button id="removePacks">モデル削除</button><button class="primary" id="installPacks">追加・修復</button></div></dialog>
+<dialog id="picker"><div class="title"><h2>モデルを選択</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields">
+<label id="modelCaption" for="model">配信中のモデル</label><select id="model" disabled></select>
+<small id="modelId"></small>
+<p id="modelInfo" role="status"></p>
+<p id="lmInfo" hidden>初回の送信時に選んだモデルを読み込みます。LM Studioの「ジャストインタイムモデル読み込み」をオンにしてください。複数のモデルを同時に使わない場合は、最後の1つだけを保持する設定がおすすめです。</p>
+<section id="strataControls"><h3>ダウンロード済みのモデル</h3>
+
+<div id="pairPanel"><p>Strata 側で Model Switch の「コードを発行」を押し、5分以内に入力してください。StrataのAPIキーとは別です。</p>
+<label for="pairCode">ペアリングキー</label><input id="pairCode" type="password" autocomplete="off" maxlength="32">
+<button id="pairButton">接続して保存</button></div>
+<div id="installedPanel" hidden><select id="installed" aria-label="ダウンロード済みのモデル"></select>
+<div id="draftPanel" hidden><label for="draftMode">先読み</label>
+<select id="draftMode" aria-describedby="draftHint"></select>
+<p id="draftHint"></p></div>
+<label class="row" id="picturePanel"><input type="checkbox" id="pictureMode">画像を読み取る</label>
+<p id="pictureHint"></p>
+<p>今のモデルを停止してから、選んだモデルを読み込みます。ほかのアプリで使用中のときは切り替えないでください。</p>
+<div class="row"><button id="loadInstalled">読み込んで切り替え</button><button id="unpair">接続を解除</button></div></div>
+<p id="loadInfo" hidden></p>
+<p id="remoteStatus" role="status"></p></section>
+</div><div class="actions"><button id="reloadModels" data-i="retry">一覧を更新</button><button class="primary" data-close>閉じる</button></div></dialog>
+<dialog id="confirmLoad" aria-labelledby="loadTitle" aria-describedby="loadWarning">
+<div class="title"><h2 id="loadTitle">モデルを読み込みますか？</h2><button type="button" data-close class="icon" aria-label="閉じる" title="閉じる" data-i="x"></button></div>
+<div class="fields"><strong id="loadTarget"></strong><small id="loadChanges" hidden></small>
+<p id="loadWarning">配信中のモデルを停止します。他のアプリで使用中の場合はキャンセルしてください。</p></div>
+<div class="actions"><button type="button" data-close autofocus>キャンセル</button><button type="button" class="primary" id="acceptLoad">読み込む</button></div>
+</dialog>
+<dialog id="settings"><div class="title"><h2>チャット設定</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<form id="params"><label class="row" id="settingsJump">設定項目<select id="sectionJump" aria-label="設定項目へ移動"></select></label><div class="fields">
+<h3>音声会話</h3>
+<label class="row"><input type="checkbox" id="earlySpeech">最初の一文から先に読み上げる</label>
+<small>残りの回答を生成中でも話し始めます。引用・コード・検索を含む場合は全文を待つことがあります。</small>
+<label class="row"><input type="checkbox" id="backgroundTalk" aria-describedby="backgroundHint">バックグラウンドで音声会話を続ける</label>
+<small id="backgroundHint">オンにすると、開始済みの会話は最小化してもマイクを使い続けます。停止するには画面を戻して「音声会話を停止」を押してください。×で閉じると会話は終了します。</small>
+<label class="row"><input type="checkbox" id="voicePet" aria-describedby="petHint">アバターを自動表示</label>
+<label class="row">表示するタイミング<select id="avatarWhen"><option value="always">常に表示</option><option value="talk">音声会話中のみ</option></select></label>
+<small id="petHint">通常のチャットでも、入力欄の「アバター」で一時的に表示できます。左クリックでチャットを開き、右クリックでサイズ調整と非表示、ドラッグで別のモニターに移動できます。ミニ表示では操作パネルに移ります。</small>
+<label class="row">アバターの大きさ<input type="range" id="avatarSize" min="72" max="640" step="1" value="111"><output id="sizeLabel" for="avatarSize">111 px</output></label>
+<label class="row"><input type="checkbox" id="avatarMinimized">最小化してもアバターを表示する</label>
+<label class="row"><input type="checkbox" id="avatarTop">アバターを最前面に表示する</label>
+<label class="row">話し終わりの判定<select id="talkPace"><option value="800">テンポ重視 · 0.8秒</option><option value="1500">標準 · 1.5秒</option><option value="2500">ゆったり · 2.5秒</option><option value="4000">じっくり · 4秒</option><option value="manual">手動送信</option><option value="custom">カスタム</option></select></label>
+<label class="row" id="gapRow">無音の長さ（秒）<input id="gapSeconds" type="number" min="0.3" max="30" step="0.1" required></label>
+<label class="row">回答・読み上げ中<select id="talkMode"><option value="interrupt">割り込み</option><option value="queue">予約送信</option><option value="revise">補足・訂正</option><option value="wait">待機</option></select></label>
+<p>「待機」以外は応答中もマイクを使います。スピーカーの音を拾う場合はイヤホンか「待機」をお試しください。「ストップ」「ちょっと待って」で応答を中断できます。</p>
+<label class="row"><input type="checkbox" id="holdVoice">会話開始時に音声を先読みして、会話中は保持する</label>
+<p>3分間発話がなければ通常の自動解放に戻ります。音声の準備に時間がかかるときはログで所要時間を確認できます。</p><details><summary>音声会話の診断ログ</summary><pre id="talkLog"></pre></details>
+<h3>モデル・推論</h3><label class="row"><input type="checkbox" id="modelPrefs">モデルごとに温度・Top P・最大出力・思考を記憶</label>
+<label class="row">生成プリセット<select id="preset"><option value="">カスタム</option><option value="standard">標準</option><option value="precise">校正・翻訳</option><option value="creative">アイデア出し</option></select></label>
+<div class="row"><label for="system">システムプロンプト</label><button type="button" id="standardJP">標準・日本語を入れる</button><button type="button" id="undoJP" hidden>元に戻す</button></div><textarea id="system" rows="3" placeholder="例　日本語で簡潔に回答してください。"></textarea>
+<div class="grid"><label>温度<input type="number" id="temp" min="0" max="2" step="0.01" required></label><label>Top P<input id="top" type="number" min="0.01" max="1" step="0.01" required></label><label>最大出力トークン<select id="limit" aria-describedby="contextInfo"><option value="0">自動（モデルに任せる）</option><option value="custom">直接入力</option></select></label></div>
+<label id="customRow" hidden>最大出力トークンを入力<input type="number" inputmode="numeric" id="customLimit" min="1" max="1048576" step="1" required disabled></label>
+<p id="contextInfo" role="status"></p>
+<p>最大出力には思考と回答が含まれます。入力と履歴の長さによって、実際に出力できる量は変わります。</p>
+<h3>音声認識</h3>
+<label class="row">音声認識<select id="voiceEngine"><option value="haas">Haas Ternary（日本語）</option><option value="whisper">Whisper Base</option></select></label>
+<p>マイクと音声ファイルはこのPCで文字起こしします。マイク入力後は「音声を補正」から、認識した文章だけを選択中のモデルで校正できます。</p>
+<h3>読み方辞書</h3>
+<label class="row">外国語の読み方<select id="readMode"><option value="auto">自動</option><option value="ja">日本語優先</option><option value="native">原語優先</option><option value="terms">辞書優先</option></select></label>
+<small>自動は日本語の中の製品名・単位を補正し、英語の文は原文を残します。原語優先は変換を省きます。発音はエンジンに依存します。</small>
+<label for="voiceTerms">専門用語辞書（音声入力）</label>
+<textarea id="voiceTerms" rows="4" placeholder="読み方 → 表記" spellcheck="false"></textarea>
+<p>「読み方 → 表記」を1行ずつ入力します。空欄にすると置換しません。</p>
+<label class="row"><input type="checkbox" id="useTerms">専門用語辞書を逆引きして読み上げにも使う</label>
+<label for="readTerms">読み上げ専用の上書き</label>
+<textarea id="readTerms" rows="3" placeholder="Codex → コーデックス&#10;ComfyUI → コンフィユーアイ" spellcheck="false"></textarea>
+<small>「表記 → 読み方」を1行ずつ入力します。長い語を優先し、チャットの表示は変えません。</small>
+<label for="readExample">読み方を確認</label>
+<input id="readExample" value="Codex と Strata を使っています。">
+<button type="button" id="readingTest">読み方を試す</button><small id="readingTestStatus" role="status"></small>
+<h3>キャラクター・読み上げ</h3>
+<button type="button" id="settingsPacks">音声機能と診断</button><label class="row">エンジン<select id="ttsEngine"><option value="cpu_balance">CPU・バランス（PDD4・既定）</option><option value="cpu_fast">CPU・高速（PDD4）</option><option value="auto">自動（GPU・PDD4 / CPU）</option><option value="pdd2">GPU・PDD2</option><option value="pdd4">GPU・PDD4</option></select></label>
+<small id="engineState" role="status">読み込み状態を確認中…</small>
+<p id="cpuHint" hidden>GPUを使わずに読み上げます。</p>
+<label class="row">声の作り方<select id="ttsMode"><option value="direct">音質優先</option><option value="fixed">声の固定優先</option></select></label>
+<p id="modeHint"></p>
+<label class="row">声の名前<select id="ttsCharacter"><option value="">なし</option></select></label>
+<label class="row"><input type="checkbox" id="ttsTone">音声会話と読み上げで口調・語尾を使う</label>
+<small>通常の文字チャットには、声の設定を反映しません。</small>
+<div class="row"><button type="button" id="favorite">☆ お気に入り</button><button type="button" id="storeVoice">名前を付けて保存</button><button type="button" id="updateVoice">上書き</button><button type="button" id="removeVoice">削除</button></div>
+<small id="voiceStoreInfo" role="status"></small>
+<div id="voiceManager"><div class="row"><strong>マイボイス</strong><button type="button" id="designVoice" class="designPrimary">＋ 声を作る</button><button type="button" id="editDesign">編集・複製</button></div>
+<div class="row"><button type="button" id="openReference" class="designPrimary">音声ファイルから声を作る</button><button type="button" id="openSamples" hidden></button></div>
+<div class="row"><button type="button" id="voiceSingle">この声をZIP保存</button><button type="button" id="voiceAll">全てをZIP保存</button><button type="button" id="voiceRestore">復元</button><input id="voiceZip" type="file" hidden accept=".zip"></div>
+<div class="voiceLinks"><a href="https://github.com/Aratako/Irodori-TTS/blob/main/docs/inference.md" target="_blank" rel="noopener noreferrer">声の作り方 ↗</a>
+<a href="https://huggingface.co/Aratako/Irodori-TTS-v5-Small" target="_blank" rel="noopener noreferrer">公式サンプル ↗</a>
+<a href="https://github.com/Aratako/Irodori-TTS/blob/main/docs/tags.csv" target="_blank" rel="noopener noreferrer">演技タグ一覧 ↗</a>
+<a href="https://github.com/Aratako/Irodori-TTS" target="_blank" rel="noopener noreferrer">公式 GitHub ↗</a></div>
+<small id="zipNote" role="status"></small></div>
+<label class="row">声の性別<select id="ttsGender"><option value="auto">自動</option><option value="female">女性</option><option value="male">男性</option></select></label>
+<small>女性・男性を選ぶと、合わない声のタイプは「指定なし」に戻ります。キャラクターの口調と語尾はそのままです。</small>
+<label class="row">声のタイプ<select id="ttsPreset"><option value="character">キャラクターに合わせる</option><option value="none">指定なし</option><optgroup label="女性"><option value="woman_bright">女性・明るい</option><option value="woman_bright_legacy">女性・明るい（従来）</option><option value="woman_soft">女性・やわらか</option></optgroup>
+<optgroup label="可愛い系"><option value="cute_sweet">ふんわり甘め</option><option value="cute_pop">元気でポップ</option><option value="cute_bell">鈴のような透明感</option></optgroup>
+<optgroup label="男性"><option value="man_calm">男性・落ち着いた低音</option><option value="man_clear">男性・明瞭</option></optgroup><option value="custom">自由記入</option></select></label>
+<label id="ttsCustomRow" hidden>声の説明<input id="ttsCustom" maxlength="150" placeholder="例：少し高めで、透き通った女性の声"></label>
+<label class="row">話し方<select id="ttsStyle"><option value="character">キャラクターに合わせる</option><option value="none">指定なし</option><option value="natural">ふだんの会話</option><option value="quiet">ゆっくり落ち着いて</option><option value="cheerful">明るく親しみやすく</option><option value="guide">聞き取りやすく、はっきり</option><option value="custom">自由記入</option></select></label>
+<label id="ttsStyleCustomRow" hidden>話し方の説明<input id="ttsStyleCustom" maxlength="150" placeholder="例：一文ごとに間を空けて丁寧に話す"></label>
+<label class="row">方言<select id="ttsDialect"><option value="auto">自動</option><option value="standard">標準語</option><option>大阪弁</option><option>京都弁</option><option>博多弁</option><option>広島弁</option><option>江戸弁</option></select></label>
+<label class="row">発音<select id="ttsAccent"><option value="auto">自動</option><option value="ja">日本語</option><option value="en">英語なまり</option></select></label>
+<small>発音は声に反映されます。「口調を使う」で方言と語尾を有効にします。英語なまりと方言を組み合わせると、方言は言葉遣いに反映されます。</small>
+<label class="row">語尾<select id="ttsEnding"><option value="">おまかせ</option><option value="plain">ふつうの語尾</option></select></label>
+<label id="ttsPersonalityRow">ほかに希望があれば（任意）<input id="ttsPersonality" maxlength="120" placeholder="例：冗談を少し交えて、友達みたいに話して"></label>
+<label class="row">再生速度<select id="ttsRate"><option value="0.75">0.75倍</option><option value="0.9">0.9倍</option><option value="0.95">0.95倍</option><option value="1">1.0倍（標準）</option><option value="1.05">1.05倍</option><option value="1.1">1.1倍</option><option value="1.25">1.25倍</option><option value="1.5">1.5倍</option></select></label>
+<p id="ttsExample" aria-live="polite"></p><button type="button" id="ttsPreview">声を試聴</button><span id="ttsPreviewStatus" role="status"></span>
+<p>試聴・音声会話・読み上げに同じ設定を使います。「話し方」は声の調子、「語尾」は文の終わり方です。チェックを外すと、声の調子だけが変わり、返事に方言や特別な語尾は付きません。保存前に声を試せます。</p>
+<h3>感情と演技</h3>
+<label class="row">感情表現<select id="emotionLevel"><option value="off">オフ</option><option value="subtle">控えめ</option><option value="natural">自然</option><option value="rich">豊か</option><option value="anime">アニメ風</option></select></label>
+<label class="row">演技<select id="actingLevel"><option value="off">オフ</option><option value="subtle">控えめ</option><option value="natural">自然</option><option value="rich">豊か</option></select></label>
+<label class="row"><input type="checkbox" id="autoEmotion">会話の内容から感情を自動で選ぶ</label>
+<label class="row" id="manualMood">感情を指定<select id="manualEmotion"></select></label>
+<label class="row"><input type="checkbox" id="personalActing">キャラクターに合わせて演技を変える</label>
+<small id="actingHint"></small>
+<label class="row"><input type="checkbox" id="petEmotion">アバターの表情を感情に合わせる</label>
+<p>感情表現は声の調子、演技は笑いや息継ぎ、間を調整します。深刻な話題や技術説明では演出を抑えます。</p>
+<label for="emotionExample">演技を確認</label>
+<input id="emotionExample" value="やった！ いい知らせが聞けてうれしい！">
+<button type="button" id="actingTest">演技を試す</button><small id="actingTestStatus" role="status"></small>
+<h3>複数の声で朗読</h3>
+<label for="castText">台本</label>
+<textarea id="castText" rows="6" maxlength="4000" placeholder="ヒナ：こんにちは！&#10;レイ：今日は何をしましょうか？"></textarea>
+<small>「名前：台詞」で話者を切り替えます。「地の文：」で選択中の声に戻ります。台詞の語尾は原文のままです。</small>
+<details><summary>使える声と書き方</summary><p id="castNames"></p><p>文中では {voice:ヒナ}、戻すときは {voice:default} が使えます。台本は保存されません。</p></details>
+<div class="row"><button type="button" id="scriptExample">例文を挿入</button><button type="button" id="castPlay">台本を朗読</button></div><small id="castPlayStatus" role="status"></small>
+<h3>音声の速度診断</h3>
+<p>直近の再生を記録します。倍率は音声の長さを合成時間で割った値です。大きいほど高速です。</p>
+<pre id="voiceReport" aria-live="polite">試聴や音声会話を始めると表示します。</pre>
+<h3>メモリ・パフォーマンス</h3>
+<label class="row"><input type="checkbox" id="monitor">このPCのGPUメモリとRAMの使用量をサイドバーに表示</label>
+<label class="row"><input type="checkbox" id="ttsPurgeEnabled">音声の生成後に読み上げ用のメモリを自動解放</label>
+<label class="row">自動解放まで（0秒で即時） <input type="number" id="ttsPurgeSeconds" aria-label="自動解放までの秒数" value="15" min="0" max="3600" step="1" required> 秒</label>
+<button type="button" id="ttsRelease">読み上げ用のメモリを解放</button><span id="ttsStatus" role="status"></span>
+<h3>会話と入力</h3>
+<label for="userName">あなたの呼び名</label>
+<input id="userName" type="text" maxlength="64" autocomplete="off" placeholder="例　タカさん" aria-describedby="userNameHint">
+<label for="userReading">呼び名の読み方（任意）</label>
+<input id="userReading" maxlength="64" autocomplete="off" placeholder="例　タカサン">
+<small id="userNameHint">音声と文字の会話で使います。敬称も含めて入力してください。空欄なら名前で呼びかけません。</small>
+<label class="row">生成中の文字送信<select id="textMode"></select></label>
+<label class="row"><input type="checkbox" id="summarize">長い会話の古い部分を自動で要約する</label><p>送信対象が20往復を超えると、直近10往復を残して古い発言から要点を抜き出します。古い画像は送らず、履歴の原文は保持します。</p>
+<label class="row">送信する過去のやり取り<select id="turns"><option value="-1">すべて</option><option value="0">今回の質問のみ</option><option value="2">直近2往復</option><option value="5">直近5往復</option><option value="10">直近10往復</option><option value="20">直近20往復</option></select></label>
+<p>過去の添付画像も対象です。保存済みの履歴は残ります。</p>
+<label class="row"><input type="checkbox" id="autoName">新しい会話のタイトルを自動生成する</label>
+<label class="row"><input type="checkbox" id="ctrl">Ctrl + Enter で送信する</label>
+<h3>ウィンドウ</h3>
+<label class="row"><input type="checkbox" id="autoLaunch" role="switch" aria-describedby="launchHint">Windows にサインインしたときに自動起動する</label>
+<small id="launchHint"></small>
+<p class="warn" id="launchError" role="alert" hidden></p>
+<label class="row">起動時の表示<select id="startup"><option value="remember">前回の状態</option><option value="max">最大化</option><option value="normal">通常サイズ</option><option value="tray">タスクトレイに格納</option></select></label>
+<label class="row"><input type="checkbox" id="tray">最小化したらタスクトレイに格納する</label>
+<label class="row"><input type="checkbox" id="closeTray">× で閉じたらタスクトレイに常駐する</label>
+<small>最小化のチェックを外すとタスクバーに残ります。× で画面を閉じると音声会話や生成は中断されます。完全に閉じるには「終了」を押してください。</small>
+<p>通知領域のStrata Chatアイコンをクリックすると元に戻ります。</p>
+<h3>一般・表示</h3>
+<label class="row">テーマカラー<select id="accent"><option value="">ミント</option><option value="blue">ブルー</option><option value="pink">ローズ</option></select></label>
+<label class="row">背景<select id="surface"><option value="">標準</option><option value="plain">モノトーン</option><option value="warm">ウォーム</option></select></label>
+<label class="row">本文の文字サイズ<select id="fontSize"><option value="0">標準</option><option value="14">小（14px）</option><option value="18">大（18px）</option><option value="20">特大（20px）</option></select></label>
+<label class="row"><input type="checkbox" id="wide">会話の表示幅を広げる</label>
+<label class="row"><input type="checkbox" id="showStats">生成時間と速度を表示する</label>
+<label class="row"><input type="checkbox" id="expandThought">思考過程を開いた状態で表示する</label>
+<label class="row"><input type="checkbox" id="light">ライトテーマを使う</label>
+<h3>Web検索</h3>
+<label class="row"><input type="checkbox" id="webSetting">Web検索とURLの読み取りを有効にする</label><p>入力欄のWeb検索と連動します。オフではURLも読みません。</p>
+<h3>ショートカット</h3><label class="row">新しいチャット　Ctrl + Alt +<input id="keyNew" maxlength="1" pattern="[A-Za-z0-9]" required></label>
+<label class="row">音声会話　Ctrl + Alt +<input id="keyTalk" maxlength="1" pattern="[A-Za-z0-9]" required></label>
+<h3>データ管理</h3><p>添付画像を含む会話履歴をJSONで保存します。APIキーは含みません。復元時は既存の会話を残し、別の履歴として追加します。</p>
+<div class="row"><button type="button" id="historyBackup">履歴を保存</button><button type="button" id="historyRestore">履歴を復元</button><input id="backupPicker" type="file" accept=".json" hidden></div><small id="backupStatus" role="status"></small>
+</div><div class="actions"><button type="button" id="reset">初期値に戻す</button><div class="spacer"></div><button class="primary">保存</button></div></form></dialog>
+<dialog id="references" aria-labelledby="referenceTitle">
+<div class="title"><h2 id="referenceTitle">音声ファイルから声を作る</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields">
+<div id="refInputs"><label>参照音声（MP3・WAV）<input id="refFiles" type="file" multiple accept=".mp3,.wav,audio/mpeg,audio/wav"></label>
+<small>同じ人の録音を複数選ぶと、元の声ごとに加えて結合した候補も作れます。結合時に長い無音を短くします。見本は各30秒までです。</small></div>
+<label>試聴する文章<textarea id="refLine" rows="2" maxlength="65">おかえり。今日は何をして遊ぼうか？　ふふ、ちょっと面白いことを思いついたよ。</textarea></label>
+<div class="row" id="refMake"><button id="refGenerate">試聴音声を作る</button><button id="refStop" hidden>生成を停止</button></div>
+<small id="refNote" role="status"></small><div id="refRows"></div>
+<label>声の名前<input id="refName" maxlength="36" placeholder="マイボイスの名前"></label>
+<small>利用できる権利のある音声をお使いください。試聴用に変換した見本はこのPCに保存されます。マイボイスのZIPには選んだ参照音声も入ります。</small>
+</div><div class="actions"><button data-close>キャンセル</button><button id="refSave" class="primary" disabled>マイボイスに登録</button></div></dialog>
+<dialog id="designer" aria-labelledby="designTitle">
+<div class="title"><h2 id="designTitle">マイボイス</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields">
+<div class="designGrid"><label>声の名前<input id="designName" maxlength="48" placeholder="例　そよか"></label>
+<label>作り方<select id="designMethod"><option value="auto">おまかせ</option><option value="text">自由記入</option><option value="mix">組み合わせ</option></select></label></div>
+<div class="designGrid" id="designFields"></div>
+<div id="designText"><label>声の説明<textarea rows="2" id="designVoiceText" maxlength="150"></textarea></label>
+<label>話し方の説明<textarea rows="2" id="designStyleText" maxlength="150"></textarea></label></div>
+<div id="designResult"></div><small>エンジン、方言、語尾、感情は設定画面の選択で試せます。見本は口調の影響を避けて生成します。</small>
+<label>試聴する文章<input id="sampleLine" maxlength="65"></label>
+<div class="row"><button id="designListen">声を試聴</button><button id="designCandidates">候補を3つ作る</button><button id="designStop" hidden>停止</button></div>
+<div id="designChoices"></div><small id="designNote" role="status"></small></div>
+<div class="actions"><button id="designClear">初期化</button><div class="spacer"></div><button id="designUpdate">上書き</button><button id="designSave" class="primary">名前を付けて保存</button></div></dialog>
+<dialog id="confirmBatch"><div class="title"><h2>チャットを削除</h2></div><div class="fields"><p>以下のチャットと下書きを削除します。元に戻せません。</p><ul id="deleteList"></ul><span class="warn" id="deleteError"></span></div><div class="actions"><button data-close>キャンセル</button><button id="commitDelete" class="warn"></button></div></dialog>
+<dialog id="manage"><div class="title"><h2>チャットの管理</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div><form id="rename"><div class="fields"><label for="name">タイトル</label><input id="name" required><label for="folderName">フォルダー</label><input id="folderName" list="folderList" placeholder="未分類"><datalist id="folderList"></datalist><button type="button" id="suggest" data-i="pencil">会話からタイトル案を作成</button><small id="titleStatus" role="status"></small><label class="row"><input type="checkbox" id="pin">上部に固定する</label></div><div class="actions"><button type="button" id="remove">削除</button><div class="spacer"></div><button class="primary">保存</button></div></form></dialog>
+<dialog id="viewer"><div class="title"><strong id="picName"></strong><button data-close class="icon" title="閉じる" data-i="x"></button></div><img alt="添付画像のプレビュー" id="largePic"></dialog>
+<dialog id="voiceReview"><div class="title"><h2>音声を補正</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields"><label for="voiceRaw">認識した原文</label><textarea id="voiceRaw" rows="3" readonly></textarea>
+<label for="voiceCandidate">補正候補</label><textarea id="voiceCandidate" rows="5"></textarea>
+<p>「AIで校正」を押すと、この候補の文章だけを選択中のモデルに送ります。</p>
+<small role="status" id="voiceStatus"></small></div>
+<div class="actions"><button id="voiceAI">AIで校正</button><button data-close>キャンセル</button><button id="voiceApply" class="primary">反映する</button></div></dialog>
+</body></html>

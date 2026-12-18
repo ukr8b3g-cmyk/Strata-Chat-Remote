@@ -1,0 +1,6 @@
+https://download-r2.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-win_amd64.whl#sha256=21cb5436978ef47c823b7a813ff0f8c2892e266cfe0f1d944879b5fba81bf4e1
+av==16.1.0
+numpy==2.3.5
+soundfile==0.13.1
+sentencepiece==0.2.1
+safetensors==0.7.0

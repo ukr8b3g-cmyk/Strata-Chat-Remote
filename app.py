@@ -1,0 +1,745 @@
+"""Single-user Windows client for Strata and LM Studio."""
+import base64
+import hashlib
+import uuid
+import ctypes as ct
+from contextlib import contextmanager, closing
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import sqlite3
+import subprocess
+import threading
+import time
+import webbrowser
+import network, components
+import switch_client
+import desktop
+import media
+import web_lookup
+import local_tts
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = Path(__file__).resolve().parent
+DATA = Path(os.environ["LOCALAPPDATA"]) / "StrataChatRemote"
+HOST = "127.0.0.1"
+PORT = 49373
+LOCK = threading.Lock()
+active = {}
+last_seen = time.monotonic()
+window = None
+WINDOW_TITLE = "Strata Chat " + secrets.token_hex(8)
+SESSION = secrets.token_hex(24)
+import voice_bank
+voice_bank.configure(DATA)
+
+
+class Blob(ct.Structure):
+    _fields_ = [("size", ct.c_uint32), ("ptr", ct.c_void_p)]
+
+
+def protect(value, decrypt=False):
+    raw = base64.b64decode(value) if decrypt else value.encode()
+    buf = ct.create_string_buffer(raw)
+    src, dest = Blob(len(raw), ct.addressof(buf)), Blob()
+    crypt = ct.windll.crypt32
+    call = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    if not call(ct.byref(src), None, None, None, None, 1, ct.byref(dest)):
+        raise ValueError("Windowsでキーを処理できません。もう一度入力してください。")
+    try:
+        data = ct.string_at(dest.ptr, dest.size)
+        return data.decode() if decrypt else base64.b64encode(data).decode()
+    finally:
+        ct.windll.kernel32.LocalFree(ct.c_void_p(dest.ptr))
+
+
+@contextmanager
+def db():
+    with closing(sqlite3.connect(DATA / "chat.sqlite3", timeout=10)) as conn, conn:
+        yield conn
+
+
+def init():
+    voice_bank.configure(DATA)
+    DATA.mkdir(parents=True, exist_ok=True)
+    with db() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, updated INTEGER, data TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS pictures(digest TEXT PRIMARY KEY, url TEXT NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, port INTEGER, secret TEXT, host TEXT, pair TEXT)")
+        c.execute("INSERT OR IGNORE INTO config VALUES(1,47831,'','127.0.0.1','')")
+        c.execute("CREATE TABLE IF NOT EXISTS lm_endpoints(name TEXT PRIMARY KEY, host TEXT, port INTEGER, secret TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS connection_choice(id INTEGER PRIMARY KEY, name TEXT)")
+        c.execute("INSERT OR IGNORE INTO connection_choice VALUES(1,'strata')")
+
+
+def config():
+    with db() as c:
+        return c.execute("SELECT port,secret,host,pair FROM config WHERE id=1").fetchone()
+
+
+def error_status(status):
+    return {401: "APIキーを確認してください。", 403: "Strataでアクセスが拒否されました。", 
+            404: "モデルとLAN用ポートを確認してください。", 429: "サーバーが混み合っています。",
+            503: "Strataでモデルの準備が完了しているか確認してください。"}.get(
+                status, "Strataがリクエストを処理できませんでした。生成設定や会話の長さを確認してください。") + f" (HTTP {status})"
+
+
+def connect(host, port, key, timeout):
+    if not key or not key.isascii() or not key.isprintable():
+        raise ValueError("StrataのAPIキーを入力してください。")
+    if not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("ポート番号を確認してください。")
+    client = http.client.HTTPConnection(network.address(host), port, timeout=timeout)
+    client.connect()
+    return client, {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+
+
+def loaded_models(rows):
+    models = []
+    for row in rows:
+        status = row.get("status")
+        if isinstance(status, dict):
+            status = status.get("value")
+        if status not in (None, "loaded", "ready", "running"):
+            continue
+        arch = row.get("architecture") or {}
+        if isinstance(arch, dict) and "text" not in (arch.get("output_modalities") or ["text"]):
+            continue
+        model = row.get("id")
+        if isinstance(model, str) and model.strip() and model not in models:
+            models.append(model)
+    if not models:
+        raise ValueError("認証できました。Strataでチャット用モデルの読み込みが完了してから再接続してください。")
+    return models
+
+
+def active_endpoint():
+    with db() as c:
+        return c.execute("SELECT name FROM connection_choice WHERE id=1").fetchone()[0]
+
+
+def endpoint(name):
+    if name == "strata":
+        port, secret, host, _ = config()
+        return host, port, secret
+    if name not in ("lm-local", "lm-lan"):
+        raise ValueError("接続先を選んでください。")
+    with db() as c:
+        row = c.execute("SELECT host,port,secret FROM lm_endpoints WHERE name=?", (name,)).fetchone()
+    return row or ("127.0.0.1" if name == "lm-local" else "", 1234, "")
+
+
+def profiles():
+    result = {}
+    for name in ("strata", "lm-local", "lm-lan"):
+        host, port, secret = endpoint(name)
+        result[name] = dict(host=host, port=port, hasKey=bool(secret))
+    return result
+
+
+def lm_connect(host, port, key):
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("ポート番号を確認してください。")
+    headers = {"Content-Type": "application/json"}
+    if key:
+        if not key.isascii() or not key.isprintable():
+            raise ValueError("LM StudioのAPIトークンを確認してください。")
+        headers["Authorization"] = "Bearer " + key
+    return http.client.HTTPConnection(host, port, timeout=6), headers
+
+
+def lm_error(status):
+    return {401:"LM StudioのAPIトークンを確認してください。", 403:"LM StudioのAPIアクセス権を確認してください。",
+            404:"LM StudioのAPIポートとモデル名を確認してください。",
+            400:"LM Studioでモデルを読み込めません。モデルの自動読み込み設定や会話の長さを確認してください。",
+            503:"LM Studioのモデル読み込み状態と空きメモリを確認してください。"}.get(
+            status, "LM Studioのサーバーログとモデルの状態を確認してください。") + f" (HTTP {status})"
+
+
+def lm_hint(name):
+    where = "このPCのLM Studioでサーバーを起動し、ポートを確認してください。" if name == "lm-local" else (
+        "セカンドPCのLM Studioでサーバーを起動し、Serve on Local Network とポートを確認してください。")
+    return "LM Studioと通信できません。" + where
+
+
+def lm_verify(name, args, strict=False):
+    old_host, old, secret = endpoint(name)
+    host, port = network.endpoint(args.get("host",old_host),args.get("port",old))
+    if name == "lm-local" and host != "127.0.0.1":
+        raise ValueError("別のPCを使う場合は LM Studio（セカンドPC）を選んでください。")
+    if name == "lm-lan" and host.startswith("127."):
+        raise ValueError("LM Studioを動かす別のPCのLANアドレスを入力してください。")
+    key = args.get("key", "").strip()
+    if not key and secret and (host, port) == (old_host, old):
+        key = protect(secret, True)
+    client, headers = lm_connect(host, port, key)
+    try:
+        client.request("GET", "/api/v1/models", headers=headers)
+        response = client.getresponse()
+        if response.status != 200:
+            raise ValueError(lm_error(response.status))
+        rows = json.loads(response.read(4000000))["models"]
+        if not isinstance(rows, list):
+            raise TypeError
+        models, contexts, live, reasoning = [], {}, [], {}
+        for row in rows:
+            mid = row.get("key")
+            if row.get("type") != "llm" or not isinstance(mid, str) or not mid or mid in models:
+                continue
+            models.append(mid)
+            caps = row.get("capabilities") or {}
+            reasoning[mid] = (caps.get("reasoning") or {}).get("allowed_options", [])
+            instances = row.get("loaded_instances") or []
+            if instances:
+                live.append(mid)
+                inst = next((i for i in instances if i["id"] == mid), instances[0])
+                size = inst.get("config", {}).get("context_length")
+                if type(size) is int and size > 0:
+                    contexts[mid] = size
+    except (OSError, http.client.HTTPException) as exc:
+        raise ValueError(lm_hint(name)) from exc
+    except (TypeError, AttributeError, KeyError, json.JSONDecodeError) as exc:
+        raise ValueError("LM Studioのモデル一覧を取得できません。API v1対応のサーバーを確認してください。") from exc
+    finally:
+        client.close()
+    if not models:
+        raise ValueError("LM Studioに会話用のモデルがありません。")
+    preferred = args.get("model")
+    if strict and preferred and preferred not in models:
+        raise ValueError("選択したモデルがLM Studioにありません。一覧を更新してください。")
+    choice = next((m for m in (preferred, "qwen3.5-2b", "qwen3.5-4b", *live) if m in models), models[0])
+    data = dict(host=host, port=port, model=choice, models=models, live=live, contexts=contexts, reasoning=reasoning)
+    return data, key
+
+
+def verify(args):
+    name = args.get("endpoint", active_endpoint())
+    if name == "strata":
+        data = verify_strata(args)
+    else:
+        data, key = lm_verify(name, args)
+    if args.get("save"):
+        with db() as c:
+            if name != "strata":
+                c.execute("INSERT OR REPLACE INTO lm_endpoints VALUES(?,?,?,?)",
+                          (name, data["host"], data["port"], protect(key) if key else ""))
+            c.execute("UPDATE connection_choice SET name=? WHERE id=1", (name,))
+        data["profiles"] = profiles()
+    return dict(data, endpoint=name)
+
+
+def verify_strata(args):
+    old, secret, old_host, pair = config()
+    host, port = network.endpoint(args.get("host",old_host),args.get("port",old))
+    key = args.get("key", "").strip()
+    if not key and (port,host)!=(old,old_host):
+        raise ValueError("接続先変更時はAPIキーを再入力してください。")
+    key = key or (protect(secret, True) if secret else "")
+    client = None
+    try:
+        client, headers = connect(host, port, key, 6)
+        client.request("GET", "/v1/models", headers=headers)
+        response = client.getresponse()
+        if response.status != 200:
+            raise ValueError(error_status(response.status))
+        rows = json.loads(response.read(2000000))["data"]
+        models = loaded_models(rows)
+        contexts = {row["id"]: row["context_length"] for row in rows
+                    if row.get("id") in models and type(row.get("context_length")) is int
+                    and row["context_length"] > 0}
+        if args.get("save"):
+            with db() as c:
+                c.execute("UPDATE config SET port=?,secret=?,pair=CASE WHEN host=? AND port=? THEN pair ELSE '' END,host=? WHERE id=1", (port, protect(key),host,port,host))
+        preferred = args.get("model")
+        return {"host":host,"paired":bool(pair and (host,port)==(old_host,old)),"port": port, "model": preferred if preferred in models else models[0], "models": models, "contexts": contexts}
+    except (OSError, http.client.HTTPException) as exc:
+        if host == "127.0.0.1":
+            raise ValueError("このPCで Strata を起動し、「配信」の API ベース URL とモデルの準備状態を確認してください。") from exc
+        raise ValueError("モデル側のPCで Strata を起動し、「配信」のローカルネットワーク共有と他のデバイス用のアドレスを確認してください。") from exc
+    finally:
+        if client is not None:
+            client.close()
+
+
+def stop(job):
+    with LOCK:
+        entry = active.get(job)
+        if entry:
+            event, sock = entry
+            event.set()
+            if sock:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+def picture(c, digest):
+    row = c.execute("SELECT url FROM pictures WHERE digest=?", (digest,)).fetchone()
+    if row is None:
+        raise ValueError("画像が見つかりません。添付し直してください。")
+    return row[0]
+
+
+def with_images(messages):
+    with db() as c:
+        for msg in messages:
+            images = msg.pop("images", [])
+            if images:
+                msg["content"] = [{"type": "text", "text": msg["content"]}] + [
+                    {"type": "image_url", "image_url": {"url": picture(c, item["digest"])}}
+                    for item in images]
+
+
+def generate(args, emit):
+    job = args["job"]
+    cancel = threading.Event()
+    with LOCK:
+        if active:
+            raise ValueError("別の回答を生成中です。完了後にもう一度お試しください。")
+        active[job] = (cancel, None)
+    client = None
+    try:
+        name = active_endpoint()
+        if args.get("endpoint", name) != name:
+            raise ValueError("接続先が変わりました。画面を開き直してください。")
+        lm = name != "strata"
+        if lm:
+            selected, key = lm_verify(name, {"model": args.get("model")}, strict=True)
+            selected["endpoint"] = name
+        else:
+            selected = verify_strata({"model": args.get("model")})
+        emit(selected)
+        if cancel.is_set():
+            return
+        body = {k: args[k] for k in ("messages", "temperature", "top_p", "max_tokens", "reasoning_effort")}
+        # A zero preference delegates the output budget to the engine.
+        limit = body["max_tokens"]
+        context = selected["contexts"].get(selected["model"])
+        if not limit or (context and limit >= context):
+            del body["max_tokens"]
+        url_images = []
+        if args.get("web"):
+            try:
+                url_images = web_lookup.enrich(body["messages"], args["web"], emit, cancel)
+            except web_lookup.LookupFailure as exc:
+                emit({"error": str(exc), "webError": True})
+                return
+            if cancel.is_set():
+                return
+        if lm:
+            client, headers = lm_connect(selected["host"], selected["port"], key)
+            client.connect()
+            options = selected["reasoning"][selected["model"]]
+            if not options:
+                body.pop("reasoning_effort", None)
+            elif "on" in options and body["reasoning_effort"] != "none":
+                body["reasoning_effort"] = "medium"
+            body["ttl"] = 600
+        else:
+            port, secret, host, _ = config()
+            client, headers = connect(host, port, protect(secret, True) if secret else "", 8)
+        client.sock.settimeout(300)
+        with LOCK:
+            if cancel.is_set():
+                return
+            active[job] = (cancel, client.sock)
+        visual = bool(url_images) or any(m.get("images") for m in body["messages"])
+        with_images(body["messages"])
+        if url_images:
+            last = body["messages"][-1]
+            if isinstance(last["content"], str):
+                last["content"] = [{"type": "text", "text": last["content"]}]
+            last["content"][1:1] = [{"type": "image_url", "image_url": {"url": url}} for url in url_images]
+        body.update(model=selected["model"], stream=True, stream_options={"include_usage": True})
+        client.request("POST", "/v1/chat/completions", json.dumps(body, ensure_ascii=False).encode(), headers)
+        response = client.getresponse()
+        if lm and response.status != 200:
+            if visual and response.status in (400, 415, 422):
+                raise ValueError("LM Studioで画像の処理に失敗しました。画像対応モデルと画像入力設定を確認してください。")
+            raise ValueError(lm_error(response.status))
+        if visual and response.status in (400, 413, 415, 422, 500, 502, 503):
+            raise ValueError(f"画像を含む会話を処理できません。StrataのVision設定、画像サイズ、会話の長さを確認してください。(HTTP {response.status})")
+        if response.status != 200:
+            raise ValueError(error_status(response.status))
+        finished = False
+        for line in response:
+            if cancel.is_set():
+                return
+            if not line.startswith(b"data:"):
+                continue
+            raw = line[5:].strip()
+            if raw == b"[DONE]":
+                finished = True
+                break
+            if not raw:
+                continue
+            obj = json.loads(raw)
+            if obj.get("error"):
+                if lm:
+                    raise ValueError("LM Studioで生成に失敗しました。モデルの状態と会話の長さを確認してください。")
+                if visual:
+                    raise ValueError("画像の処理に失敗しました。StrataのVision設定を確認してください。")
+                raise ValueError("Strataで生成エラーが発生しました。配信画面を確認してください。")
+            choice = (obj.get("choices") or [{}])[0]
+            delta = choice.get("delta") or {}
+            finished |= bool(choice.get("finish_reason"))
+            emit({"text": delta.get("content"), "thinking": delta.get("reasoning_content") or delta.get("reasoning"),
+                  "usage": obj.get("usage"), "reason": choice.get("finish_reason")})
+        if not finished and not cancel.is_set():
+            raise ValueError("受信が途中で切れました。再生成してください。")
+        emit({"done": True})
+    except (OSError, http.client.HTTPException) as exc:
+        if cancel.is_set():
+            return
+        if name != "strata":
+            raise ValueError(lm_hint(name)) from exc
+        raise
+    finally:
+        if client:
+            client.close()
+        with LOCK:
+            active.pop(job, None)
+
+
+def resources():
+    # Windows MEMORYSTATUSEX, in bytes. No GPU runtime is loaded by the chat process.
+    info = (ct.c_ulonglong * 8)()
+    info[0] = ct.sizeof(info)
+    data = {}
+    if ct.windll.kernel32.GlobalMemoryStatusEx(ct.byref(info)):
+        data.update(ram=info[1] >> 20, available=info[2] >> 20)
+    try:
+        result = subprocess.run(["nvidia-smi.exe", "--query-gpu=memory.total,memory.free",
+                                 "--format=csv,noheader,nounits"], capture_output=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=3, check=True)
+        total, free = map(int, result.stdout.splitlines()[0].split(b","))
+        data.update(vram=total, free=free)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        pass
+    return data
+
+
+def restore_history(data):
+    # Restore as new conversations only. Never import credentials or executable settings.
+    if data.get("format") != "strata-history-1":
+        raise ValueError("Strata Chat の履歴ファイルを選んでください。")
+    restored = []
+    with db() as c:
+        for old in reversed(data["chats"]):
+            chat = dict(id=str(uuid.uuid4()), title=str(old["title"]), messages=[],
+                        folder=str(old.get("folder", "")), pin=bool(old.get("pin")))
+            for m in old["messages"]:
+                if m["role"] not in ("user", "assistant") or not isinstance(m["content"], str):
+                    raise ValueError("会話の形式を確認してください。")
+                msg = dict(role=m["role"], content=m["content"])
+                for key in ("model", "thinking", "stats", "note", "voicePersona"):
+                    if isinstance(m.get(key), str):
+                        msg[key] = m[key]
+                if isinstance(m.get("web"), dict):
+                    web = m["web"]
+                    msg["web"] = dict(provider=str(web.get("provider", "")), time=str(web.get("time", "")),
+                                      note=str(web.get("note", "")), combined=bool(web.get("combined")),
+                                      sources=[{k: str(s.get(k, "")) for k in ("title","url","scope")}
+                                               for s in web.get("sources", [])])
+                for item in m.get("images", []):
+                    digest = item["digest"]
+                    url = data["pictures"][digest]
+                    if not url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")) or hashlib.sha256(url.encode()).hexdigest() != digest:
+                        raise ValueError("添付画像が破損しています。")
+                    c.execute("INSERT OR IGNORE INTO pictures VALUES(?,?)", (digest, url))
+                    msg.setdefault("images", []).append(dict(id=str(uuid.uuid4()), digest=digest, name=str(item.get("name","画像"))))
+                chat["messages"].append(msg)
+            c.execute("INSERT INTO chats VALUES(?,?,?)", (chat["id"], time.time_ns(), json.dumps(chat,ensure_ascii=False)))
+            restored.append(chat)
+    return {"chats": restored[::-1]}
+
+
+def dispatch(route, args):
+    if route in ("/voice-export","/voice-import","/voice-cache"):
+        return voice_bank.handle(route,args)
+    if route == "/resources":
+        return resources()
+    if route == "/conversation":
+        local_tts.conversation(args.get("active") is True)
+        return {}
+    if route == "/backup":
+        with db() as c:
+            chats = [json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")]
+            ids = {i["digest"] for chat in chats for m in chat["messages"] for i in m.get("images", [])}
+            return dict(format="strata-history-1", chats=chats, pictures={d:picture(c,d) for d in ids})
+    if route == "/restore":
+        return restore_history(args)
+
+    if route == "/diagnostics":
+        import importlib.util
+        try:
+            output=subprocess.check_output(["wsl.exe","-l","-q"],timeout=5,creationflags=subprocess.CREATE_NO_WINDOW)
+            ubuntu="Ubuntu" in output.replace(b"\x00",b"").decode("utf8","ignore").splitlines()
+        except (OSError,subprocess.SubprocessError):ubuntu=False
+        return dict(ubuntu=ubuntu,pdf=bool(importlib.util.find_spec("pypdf")))
+    if route == "/wsl-install":
+        exe=Path(os.environ["SystemRoot"])/"System32"/"wsl.exe"
+        if ct.windll.shell32.ShellExecuteW(None,"runas",str(exe),"--install -d Ubuntu",None,1)<=32:
+            raise ValueError("WSL のセットアップを開始できませんでした。")
+        return {}
+    if route == "/discover":
+        return {"servers":network.discover()}
+    if route.startswith("/components"):
+        return components.dispatch(route,args,DATA,local_tts,media)
+    if route.startswith("/switch-"):
+        if active_endpoint() != "strata":
+            raise ValueError("Strataに接続してから操作してください。")
+        port, secret, host, pair = config()
+    if route == "/switch-forget":
+        with db() as c: c.execute("UPDATE config SET pair='' WHERE id=1")
+        return {}
+    if route in ("/switch-list", "/switch-load"):
+        key = args.get("key", "").strip().lower()
+        if not key and bool(pair):
+            key = protect(pair, True)
+        command = "list"
+        if route == "/switch-load":
+            if active or media.speech_lock.locked():
+                raise ValueError("処理が終わってから切り替えてください。")
+            command = "load:" + args["id"]
+        result = switch_client.request(host, key, command)
+        if route == "/switch-list" and args.get("key"):
+            with db() as c:
+                c.execute("UPDATE config SET pair=? WHERE host=? AND port=?", (protect(result.pop("session_key",key)),host,port))
+        return result
+    if route == "/avatar-hidden":
+        return {"hidden": window.pet.dismissed.wait(12) if window else None}
+    if route == "/voice-window":
+        # An active microphone can keep Edge reporting a visible document.
+        # Wait on the desktop thread's event rather than polling every frame.
+        return {"minimized": window.minimized.wait(5) if window else None}
+    if route == "/attach-window":
+        return {"attached": bool(window and window.attach(WINDOW_TITLE))}
+    if route == "/window" and window:
+        if args["startup"] not in ("normal", "remember", "max", "tray") or type(args["tray"]) is not bool or type(args.get("closeTray", True)) is not bool:
+            raise ValueError("起動設定を確認してください。")
+        if "autoLaunch" in args:
+            desktop.set_login(args["autoLaunch"])
+        window.save(startup=args["startup"], tray=args["tray"], closeTray=args.get("closeTray", True))
+        return {}
+    if route == "/avatar-size" and window:
+        if "size" in args:
+            if type(args["size"]) is not int or not 72<=args["size"]<=640:
+                raise ValueError("大きさを確認してください。")
+            window.pet.pending=args["size"]
+        return {"size":window.pet.pending or window.pet.size}
+    if route == "/pet" and window:
+        return window.pet.update(args)
+    if route == "/exit" and window:
+        window.exit()
+        return {}
+    if route == "/tts-status":
+        return local_tts.status()
+    if route == "/tts-choice":
+        if components.ready("pdd4"):
+            try:
+                line=subprocess.check_output(["nvidia-smi.exe","--query-gpu=memory.free,utilization.gpu","--format=csv,noheader,nounits"],timeout=4,creationflags=subprocess.CREATE_NO_WINDOW)
+                free,util=map(int,line.splitlines()[0].split(b","))
+                if free>=6000 and util<15:return {"engine":"pdd4"}
+            except (OSError,ValueError,IndexError,subprocess.SubprocessError):pass
+        return {"engine":"cpu_balance"}
+    if route == "/tts-prepare":
+        if components.busy():return {"ready":False}
+        engine = args.get("engine")
+        if engine in ("pdd2", "pdd4") and local_tts.status()["loaded"] != engine:
+            # The chat already uses 5000 MiB as its low-VRAM threshold.
+            if resources().get("free", 0) < 5000:
+                return {"ready": False, "low": True}
+        return {"ready": local_tts.prepare(args)}
+    if route == "/tts-purge":
+        local_tts.set_purge(args.get("enabled"), args.get("seconds"), args.get("engine"))
+        return {}
+    if route == "/tts-stop":
+        local_tts.stop(args.get("job"))
+        return {}
+    if route == "/tts-release":
+        local_tts.release()
+        return {}
+    if route == "/ping":
+        return {}
+    if route == "/init":
+        name = active_endpoint()
+        host, port, secret = endpoint(name)
+        pair = config()[3]
+        with db() as c:
+            return dict(miuReady=bool(voice_bank.miu_reference()),avatarHidden=bool(window and window.pet.dismissed.is_set()),autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
+    if route == "/save":
+        chat = args["chat"]
+        refs = {}
+        with db() as c:
+            for m in chat["messages"]:
+                for item in m.get("images", []):
+                    url = item.pop("url", None)
+                    if url:
+                        if not url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")):
+                            raise ValueError("画像の形式に対応していません。")
+                        digest = hashlib.sha256(url.encode()).hexdigest()
+                        refs[item["id"]] = item["digest"] = digest
+                        c.execute("INSERT OR IGNORE INTO pictures VALUES(?,?)", (digest, url))
+            c.execute("INSERT OR REPLACE INTO chats VALUES(?,?,?)", (chat["id"], time.time_ns(), json.dumps(chat, ensure_ascii=False)))
+        return {"refs": refs}
+    elif route == "/image":
+        with db() as c:
+            return {"url": picture(c, args["digest"])}
+    elif route in ("/delete", "/delete-selected"):
+        ids = [args["id"]] if route == "/delete" else args["ids"]
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+            raise ValueError("削除するチャットを選択してください。")
+        with db() as c:
+            c.executemany("DELETE FROM chats WHERE id=?", [(i,) for i in ids])
+            c.execute("""DELETE FROM pictures WHERE digest NOT IN
+                      (SELECT json_extract(i.value,'$.digest') FROM chats,
+                       json_each(chats.data,'$.messages') m, json_each(m.value,'$.images') i)""")
+    elif route == "/verify":
+        return verify(args)
+    elif route == "/forget":
+        name = args.get("endpoint", active_endpoint())
+        endpoint(name)
+        with db() as c:
+            if name == "strata":
+                c.execute("UPDATE config SET secret='',pair='' WHERE id=1")
+            else:
+                c.execute("UPDATE lm_endpoints SET secret='' WHERE name=?", (name,))
+        return {"profiles": profiles()}
+    elif route == "/stop":
+        stop(args["job"])
+    else:
+        raise ValueError("未対応の操作です。")
+    return {}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def start(self, mime):
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+
+    def valid(self):
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+    def do_GET(self):
+        files = {"/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
+                 "/media.js": ("media.js", "application/javascript"),
+                 "/voice_talk.js": ("voice_talk.js", "application/javascript"),
+                 "/voice_mic.js": ("voice_mic.js", "application/javascript"),
+                 "/style.css": ("style.css", "text/css"), "/logo.svg": ("logo.svg", "image/svg+xml")}
+        if not self.valid() or self.path not in files:
+            return self.send_error(404)
+        file, mime = files[self.path]
+        data = (ROOT / file).read_bytes()
+        if file == "voices/miu.mp3" and hashlib.sha256(data).hexdigest()!=voice_bank.MIU_ASSET:
+            return self.send_error(500)
+        if file == "index.html":
+            data = data.replace(b"__SESSION__", SESSION.encode())
+        self.start(mime)
+        self.wfile.write(data)
+
+    def emit(self, data):
+        self.wfile.write((json.dumps(data, ensure_ascii=False) + "\n").encode())
+        self.wfile.flush()
+
+    def do_POST(self):
+        global last_seen
+        if (not self.valid() or self.headers.get("Origin") != "http://" + self.headers["Host"]
+                or self.headers.get("X-Session") != SESSION):
+            return self.send_error(403)
+        last_seen = time.monotonic()
+        self.start("application/x-ndjson")
+        try:
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path in ("/audio", "/pdf", "/docx"):
+                if self.path=="/audio" and components.busy():raise ValueError("音声機能をセットアップ中です。")
+                self.emit(media.extract(self.path[1:], raw, self.headers.get("X-Voice-Engine", "haas")))
+                return
+            args = json.loads(raw)
+            if self.path == "/chat":
+                generate(args, self.emit)
+            elif self.path == "/tts":
+                if components.busy():raise ValueError("音声機能をセットアップ中です。")
+                local_tts.read(args, self.emit)
+            else:
+                self.emit(dispatch(self.path, args))
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except (OSError, http.client.HTTPException):
+            self.emit({"error": "Strata に接続できません。Strata を起動し、「配信」の状態と接続先を確認してください。"})
+        except sqlite3.Error:
+            self.emit({"error": "PCに保存できません。空き容量と保存先を確認してください。"})
+        except (json.JSONDecodeError, KeyError, TypeError):
+            self.emit({"error": "応答形式を確認できません。StrataのLAN用ポートを確認してください。"})
+        except ValueError as e:
+            self.emit({"error": str(e)})
+
+
+class Server(ThreadingHTTPServer):
+    # Edge can reconnect for all scripts and styles at once during a reload.
+    request_queue_size = 32
+    allow_reuse_address = False
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def launch():
+    global window
+    init()
+    url = f"http://127.0.0.1:{PORT}/"
+    mutex = ct.windll.kernel32.CreateMutexW
+    mutex.restype = ct.c_void_p
+    handle = mutex(None, False, "Local\\StrataChat49373")
+    existing = ct.windll.kernel32.GetLastError() == 183
+    if not handle:
+        raise OSError("アプリを起動できません。")
+    if existing and desktop.wake():
+        return
+    if not existing:
+        window = desktop.Desktop(DATA, ROOT / "StrataChat.ico")
+        server = Server(("127.0.0.1", PORT), Handler)
+    edge = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
+    if not edge.exists():
+        edge=next((Path(os.environ[k])/"Microsoft/Edge/Application/msedge.exe" for k in ("ProgramFiles","LOCALAPPDATA") if (Path(os.environ[k])/"Microsoft/Edge/Application/msedge.exe").exists()),edge)
+    def open_window():
+        if edge.exists():
+            subprocess.Popen([str(edge), "--app=" + url, "--no-first-run", "--disable-background-mode",
+                              "--user-data-dir=" + str(DATA / "Edge")])
+        else:
+            webbrowser.open(url)
+    if existing:
+        open_window()
+        return
+    if not existing:
+        window.start(open_window)
+        server.timeout = 0.5
+        try:
+            with server:
+                while not window.quitting.is_set() and (window.hidden or window.hwnd or components.busy() or active or media.speech_lock.locked() or local_tts.speaking() or time.monotonic() - last_seen < 180):
+                    server.handle_request()
+        finally:
+            window.remove()
+            for job in list(active):
+                stop(job)
+            local_tts.close()
+
+
+if __name__ == "__main__":
+    try:
+        launch()
+    except Exception as exc:
+        ct.windll.user32.MessageBoxW(None, str(exc), "Strata Chat", 16)
+
