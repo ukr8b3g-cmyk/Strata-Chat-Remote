@@ -57,7 +57,7 @@
 </div></section>
 <article id="messages"></article>
 </div>
-<footer><div class="wrap"><div id="notice" role="status" hidden></div><button id="bottom" class="icon" hidden data-i="down" title="最新の回答へ"></button>
+<footer><div class="wrap"><div id="notice" role="status" hidden></div><button type="button" id="stopReading" hidden>読み上げを停止</button><button id="bottom" class="icon" hidden data-i="down" title="最新の回答へ"></button>
 <div id="compose"><div id="pictures" hidden></div>
 <textarea id="prompt" rows="2" placeholder="質問やURLを入力…" aria-label="メッセージ"></textarea>
 <div class="row" id="voiceTools" hidden><small id="voiceLabel"></small><button id="polishVoice" data-i="pencil">音声を補正</button><button id="undoVoice" hidden>原文に戻す</button></div>
@@ -147,9 +147,14 @@
 </dialog>
 <dialog id="settings"><div class="title"><h2>チャット設定</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
 <form id="params"><label class="row" id="settingsJump">設定項目<select id="sectionJump" aria-label="設定項目へ移動"></select></label><div class="fields">
+<h3>設定プリセット</h3>
+<label class="row">用途<select id="configPreset"><option value="">現在の設定</option></select></label>
+<div class="configSave"><input id="configName" type="text" maxlength="48" aria-label="プリセット名" placeholder="プリセット名"><button type="button" id="configSave">登録</button></div>
+<div class="row configTools"><button type="button" id="configImport">読み込む</button><button type="button" id="configExport">書き出す</button><button type="button" id="configDelete">削除</button><input type="file" id="configFile" accept=".json,application/json" hidden></div>
+<small id="configNote" role="status">選択後、下の「保存」で反映します。書き出すJSONにはシステムプロンプトと声の説明も含まれます。</small>
 <h3>音声会話</h3>
-<label class="row"><input type="checkbox" id="earlySpeech">最初の一文から先に読み上げる</label>
-<small>残りの回答を生成中でも話し始めます。引用・コード・検索を含む場合は全文を待つことがあります。</small>
+<label class="row">逐次読み上げ<select id="readScope"><option value="off">オフ（音声会話は全文を待つ）</option><option value="voice">音声会話のみ</option><option value="all">通常チャットでも読み上げる</option></select></label>
+<small>文の区切りから順に話し、生成が遅いときは続きを待ちます。通常チャットでは読み上げだけを停止できます。</small>
 <label class="row"><input type="checkbox" id="backgroundTalk" aria-describedby="backgroundHint">バックグラウンドで音声会話を続ける</label>
 <small id="backgroundHint">オンにすると、開始済みの会話は最小化してもマイクを使い続けます。停止するには画面を戻して「音声会話を停止」を押してください。×で閉じると会話は終了します。</small>
 <label class="row"><input type="checkbox" id="voicePet" aria-describedby="petHint">アバターを自動表示</label>
@@ -165,6 +170,7 @@
 <label class="row"><input type="checkbox" id="holdVoice">会話開始時に音声を先読みして、会話中は保持する</label>
 <p>3分間発話がなければ通常の自動解放に戻ります。音声の準備に時間がかかるときはログで所要時間を確認できます。</p><details><summary>音声会話の診断ログ</summary><pre id="talkLog"></pre></details>
 <h3>モデル・推論</h3><label class="row"><input type="checkbox" id="modelPrefs">モデルごとに温度・Top P・最大出力・思考を記憶</label>
+<label class="row">思考の深さ<select id="configEffort"><option value="none">オフ</option><option value="low">軽め</option><option value="medium">標準</option><option value="high">深め</option></select></label>
 <label class="row">生成プリセット<select id="preset"><option value="">カスタム</option><option value="standard">標準</option><option value="precise">校正・翻訳</option><option value="creative">アイデア出し</option></select></label>
 <div class="row"><label for="system">システムプロンプト</label><button type="button" id="standardJP">標準・日本語を入れる</button><button type="button" id="undoJP" hidden>元に戻す</button></div><textarea id="system" rows="3" placeholder="例　日本語で簡潔に回答してください。"></textarea>
 <div class="grid"><label>温度<input type="number" id="temp" min="0" max="2" step="0.01" required></label><label>Top P<input id="top" type="number" min="0.01" max="1" step="0.01" required></label><label>最大出力トークン<select id="limit" aria-describedby="contextInfo"><option value="0">自動（モデルに任せる）</option><option value="custom">直接入力</option></select></label></div>
@@ -195,7 +201,7 @@
 <p id="modeHint"></p>
 <label class="row">声の名前<select id="ttsCharacter"><option value="">なし</option></select></label>
 <label class="row"><input type="checkbox" id="ttsTone">音声会話と読み上げで口調・語尾を使う</label>
-<small>通常の文字チャットには、声の設定を反映しません。</small>
+<small>通常チャットでは読み上げる声だけに反映し、表示する文章は変えません。</small>
 <div class="row"><button type="button" id="favorite">☆ お気に入り</button><button type="button" id="storeVoice">名前を付けて保存</button><button type="button" id="updateVoice">上書き</button><button type="button" id="removeVoice">削除</button></div>
 <small id="voiceStoreInfo" role="status"></small>
 <div id="voiceManager"><div class="row"><strong>マイボイス</strong><button type="button" id="designVoice" class="designPrimary">＋ 声を作る</button><button type="button" id="editDesign">編集・複製</button></div>

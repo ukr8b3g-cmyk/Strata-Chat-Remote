@@ -29,7 +29,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
                     assert any('/licenses/license' in p.lower() for p in whl.namelist()),wheel
             assert 'pet-white.png' not in paths
             assert {p for p in paths if p.endswith(('.mp3','.flac'))}=={'voices/miu.mp3'}
-            assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='8decc77bfadf0cd489cff1a3f00c9d9d5951040b7d8269fc9d02d07a3d8058f2'
+            assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
             for asset in ['avatar.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
                 assert z.read(asset)==Path(asset).read_bytes()
         assert {p for p in paths if p.lower().endswith('.wav')}==voices

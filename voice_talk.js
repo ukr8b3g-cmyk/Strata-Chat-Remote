@@ -118,7 +118,7 @@
   s.epoch++;s.recognizing=false;s.asrFailed=false;clearFrames(s);$('talkDraft').textContent='';
  }
  function cut(s){
-  if(s.output){s.output.cancelled=true;s.output.early?.resolve('')}
+  if(s.output){s.output.cancelled=true;s.output.narration?.close()}
   if(job?.voiceOwner===s)cancelTask(job);
   if(speech?.voiceOwner===s)endSpeech();
   s.hold=false;
@@ -149,7 +149,6 @@
   s.output=out;configure();keep(s);
   const start=performance.now();
   Object.assign(out,{start,question:next.text,asr:next.asr});
-  let timer;
   try{
    if(s.reconnect){
     const data=await api('verify',{model:$('model').value});
@@ -159,26 +158,9 @@
    // Resolve once when the queued turn starts. The text prompt and its audio must agree.
    const voiceSettings={...opts,ttsEngine:s.engine},style=replyStyle(),profile=voiceProfile(voiceSettings);
    const spokenText=text=>acting.spokenLine(spokenProse(text),profile,next.text);
-   // Only commit a complete plain sentence. Never send thought deltas to synthesis.
-   const onText=answer=>{
-    out.firstText??=performance.now()-start;
-    if(!voiceSettings.earlySpeech||out.early||timer||next.allowWeb||profile.readEnding==='dearu')return;
-    const match=/^\s*([^。！？!?「」『』\n\x60#|*<>{}\[\]（）()]{4,74}[。！？!?]+)/u.exec(answer.content);
-    if(!match||/https?:|www\./i.test(match[1]))return;
-    timer=setTimeout(()=>{
-     if(session!==s||s.output!==out||out.cancelled||speech||job?.voiceOwner!==s)return;
-     const first=spokenText(match[1]).trim();
-     const index=current.messages.indexOf(answer);
-     if(!first||index<0||!spokenText(answer.content).startsWith(first))return;
-     const early=out.early={first};
-     early.rest=new Promise(resolve=>{early.resolve=resolve});
-     out.ttsStart=performance.now();out.stage='最初の一文を準備中';configure();
-     early.playback=readAnswer({currentTarget:document.createElement('button')},index,first,
-      {...voiceSettings,lowMemory:!voiceSettings.ttsEngine.startsWith('cpu_')&&s.low},s);
-    },35);
-   };
+   const onText=()=>{out.firstText??=performance.now()-start};
    const answer=await send(false,{text:next.text,owner:s,style,voiceSettings,allowWeb:next.allowWeb,onText});
-   clearTimeout(timer);out.llm=performance.now()-start;
+   out.llm=performance.now()-start;
    trace('回答生成 '+elapsed(start));
    if(s!==session||out.cancelled)return;
    if(!answer?.content?.trim()){
@@ -186,20 +168,15 @@
     recover(s,'回答を取得できません。次の発話で再接続します');return;
    }
    s.chat=current;
-   const prose=spokenText(answer.content);
-   if(!prose)return;
-   const spoken=prose;
-   if(out.early){
-    
-    const {first,resolve,playback}=out.early;
-    // A final formatting pass can change the opening without changing the remainder.
-    const cut=spoken.startsWith(first)?first.length:spoken.match(/^[^。！？!?]*[。！？!?]+/u)?.[0].length;
-    resolve(spoken.slice(cut||0).trimStart());
-    const result=await playback;
-    if(result!=='error'||out.cancelled)return;
-    if(out.played){recover(s,'続きの再生ができません。回答は画面で確認できます');return}
-    out.early=null;
+   if(out.narration?.playback){
+    const result=await out.narration.playback;
+    if(result!=='error'||out.cancelled||s!==session)return;
+    if(out.narration.started||out.played){
+     recover(s,'続きの再生ができません。回答は画面で確認できます');return;
+    }
    }
+   const spoken=spokenText(answer.content);
+   if(!spoken)return;
    for(let attempt=0;attempt<2;attempt++){
     if(s!==session||out.cancelled)return;
     const index=current.messages.indexOf(answer);
@@ -216,8 +193,8 @@
   }catch{
    if(s===session&&!out.cancelled){s.reconnect=true;recover(s,'接続を確認してください')}
   }finally{
-   clearTimeout(timer);out.early?.resolve('');
-   if(out.early&&speech?.voiceOwner===s)endSpeech();
+   out.narration?.close();
+   if(out.narration&&speech?.voiceOwner===s)endSpeech();
    if(session===s&&s.output===out){
     s.output=null;configure();prepareVoice();
     if(!s.frames&&!s.recognizing&&!s.partial)void respond(s);

@@ -10,7 +10,7 @@ from pathlib import Path
 
 # Decoded PCM may differ slightly between Edge versions. Cache the actual
 # reference key by compressed asset revision instead of pinning a decoder.
-MIU_ASSET = '8decc77bfadf0cd489cff1a3f00c9d9d5951040b7d8269fc9d02d07a3d8058f2'
+MIU_ASSET = 'de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
 
 def miu_index():
     return folder / ('miu-' + MIU_ASSET + '.txt')

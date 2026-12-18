@@ -390,3 +390,12 @@ header>#prefs{flex:none;white-space:nowrap}
 #targetHelp,#packs small{line-height:1.6;color:var(--dim)}
 @media(max-width:520px){.targets{flex-wrap:wrap}#network .actions button,#packs .actions button{font-size:13px}}
 
+
+#params .configSave{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#params .configTools{justify-content:flex-start;gap:8px}
+#params .configTools button,#params .configSave button,#stopReading{background:var(--side);border:1px solid var(--line);border-radius:8px;padding:7px 11px}
+#params .configTools button:hover,#params .configSave button:hover,#stopReading:hover{border-color:var(--accent)}
+#params #configDelete{margin-left:auto}
+#params #configNote{line-height:1.6;color:var(--dim);overflow-wrap:anywhere}
+#params #configPreset,#params #readScope{min-width:0;max-width:100%}
+#stopReading{margin-bottom:6px;font-size:13px}

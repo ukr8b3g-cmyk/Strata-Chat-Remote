@@ -2,7 +2,7 @@
 // This layer operates on a disposable spoken copy. It never edits the chat or the voice anchor.
 const acting=(()=>{
  const defaults={emotionLevel:'natural',actingLevel:'natural',autoEmotion:true,manualEmotion:'calm',
-  personalActing:true,petEmotion:true,earlySpeech:true,useTerms:true,readTerms:'',userReading:''};
+  personalActing:true,petEmotion:true,useTerms:true,readTerms:'',userReading:''};
  const people={
   miu:['穏やかに、笑い声を挟まずに','gentle, composed','pause'],
   yui:['微笑み、少しお茶目に','gentle, subtly playful','chuckle'],

@@ -7,7 +7,7 @@ Strata Chat Remote と Strata Model Switch の独自コードには [MIT ライ�
 ## 音声と画像
 
 - `voices/` の見本は Irodori-TTS の音声合成で作成した14本の WAV と1本の MP3 です。アプリでの試聴、読み上げ、声の固定に利用できます。元の録音、個人の会話や保存したマイボイスは同梱していません。
-- 標準音声「ミュー」は、[Irodori-TTS v5 Small PDD 4step の GGUF](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF) を CPU で使用し、声の説明、演技指示と新しい台詞だけで合成しました。参照録音は使用していません。見本は48 kHz、モノラル、約6.2秒です。
+- 標準音声「ミュー」は、[Irodori-TTS v5 Small PDD 4step の GGUF](https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF) を CPU で使用し、声の説明、演技指示と新しい台詞だけで合成しました。参照録音は使用していません。見本は48 kHz、モノラル、約6.6秒です。
 - [原モデルの利用上の注意](https://huggingface.co/Aratako/Irodori-TTS-v5-Small)を確認してください。本人の明示的な同意がない声の複製やなりすまし、誤認を誘う虚偽音声の作成を避けてください。生成音声が偶然実在の声に似る場合があります。生成物を利用する方が、権利と法令への適合を確認してください。
 - `pet-beret.png` には、提供者が配布を許可した原画と表情素材、その加工・追加ポーズを使用しています。画面写真はアプリと各接続先の設定を解説するために掲載しています。記載された製品名・ロゴ等は各権利者に帰属します。これらの素材単体について別途の再配布許諾は付与しません。
 

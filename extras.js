@@ -44,7 +44,7 @@ const desk=(()=>{
    opts.webDefault=$('webSetting').checked?'always':'off';autoSkipped=false;localStorage.removeItem('noWeb:'+draftKey());
   }
   rememberModel();
-  window.voiceTalk?.configure();
+  window.voiceTalk?.configure?.();
  }
  function voiceButtons(){
   const id=menu.value;
@@ -231,5 +231,123 @@ const desk=(()=>{
   if(key===opts.keyNew.toUpperCase()){e.preventDefault();$('new').click()}
   else if(key===opts.keyTalk.toUpperCase()){e.preventDefault();$('voiceTalk').click()}
  });
- return {library,stars,sync,fillExtra,commit,choose,folders,compact,queueState,enqueue,undo,drain,switchModel,rememberModel,measure,presets};
+ return {library,stars,sync,fillExtra,commit,choose,folders,compact,queueState,enqueue,undo,drain,hasQueue:()=>!!queued,switchModel,rememberModel,measure,presets};
+})();
+
+// Only portable fields are accepted. Never assign the imported object to opts.
+const configLibrary=(()=>{
+ const key='chat.configPresets.v1',menu=$('configPreset'),name=$('configName');
+ const hint='選択後、下の「保存」で反映します。JSONにはシステムプロンプトと声の説明も含まれます。';
+ const note=text=>{$('configNote').textContent=text};
+ const builtins=[
+  ['日常会話',.7,.9,0,'none','voice','自然な日本語で、まず短く答えてください。'],
+  ['調査・検討',.3,.9,0,'medium','voice','根拠と推測を区別し、不確かな点は明記してください。'],
+  ['小説・創作',1,.95,0,'none','voice','情景と会話を大切にし、指定された文体や視点を守ってください。'],
+  ['正確性優先',.2,.85,0,'medium','voice','事実と仮定を区別し、数値と固有名詞を慎重に扱ってください。'],
+  ['ベンチマーク',0,1,0,'none','off','']
+ ].map(([name,temp,top,limit,effort,readScope,system])=>({name,settings:{temp,top,limit,effort,readScope,system}}));
+ const voiceKeys=Object.keys(speechOptions());
+ const emotions=['emotionLevel','actingLevel','manualEmotion','autoEmotion','personalActing','petEmotion'];
+ const portable=['temp','top','limit','system','effort','readScope','readMode',...voiceKeys,...emotions];
+ const validName=n=>typeof n==='string'&&n.trim()&&n.length<=48&&!/[\x00-\x1f]/.test(n);
+ function validate(data){
+  if(data?.format!=='strata-chat-settings-v1'||!validName(data.name)||!data.settings)throw Error('Strata Chat の設定JSONを選んでください。');
+  const s=data.settings,clean={};
+  for(const id of portable){
+   const v=s[id],field=$(id==='effort'?'configEffort':id);
+   const invalid=()=>{throw Error('設定の値を確認してください（'+id+'）。')};
+   if(typeof v!==(id==='readScope'?'string':typeof defaults[id]))invalid();
+   if(id==='limit'){
+    if(!Number.isInteger(v)||v<0||v>1048576)invalid();
+   }else if(field.tagName==='SELECT'){
+    if(!Array.from(field.options).some(x=>x.value===String(v))){
+     if(id==='ttsCharacter')throw Error('この声が見つかりません。標準の声を選んで書き出し直してください。');
+     invalid();
+    }
+   }else if(field.type==='number'){
+    const test=field.cloneNode();test.value=v;if(!test.validity.valid)invalid();
+   }else if(typeof v==='string'&&field.maxLength>=0&&v.length>field.maxLength)invalid();
+   clean[id]=v;
+  }
+  if(clean.ttsPreset==='custom'&&!clean.ttsCustom.trim()||clean.ttsStyle==='custom'&&!clean.ttsStyleCustom.trim())throw Error('自由記入の声と話し方には説明が必要です。');
+  return {format:data.format,name:data.name.trim(),settings:clean};
+ }
+ function snapshot(){
+  const act=acting.read();
+  return validate({format:'strata-chat-settings-v1',name:name.value.trim()||'現在の設定',settings:{
+   temp:$('temp').valueAsNumber,top:$('top').valueAsNumber,limit:outputValue(),system:$('system').value,
+   effort:$('configEffort').value,readScope:$('readScope').value,readMode:$('readMode').value,
+   ...speechOptions(),...Object.fromEntries(emotions.map(id=>[id,act[id]]))
+  }});
+ }
+ function load(s){
+  for(const [k,v] of Object.entries(s)){
+   if(k==='limit'){
+    $('limit').value=!v||outputSizes.includes(v)?String(v):'custom';$('customLimit').value=v||'';
+   }else{
+    const field=$(k==='effort'?'configEffort':k);
+    if(typeof v==='boolean')field.checked=v;else field.value=v;
+   }
+  }
+  matchPreset();outputInfo();showVoiceCustom();acting.update();
+  resetVoiceLength=false;
+ }
+ let saved=[];
+ try{const list=JSON.parse(localStorage.getItem(key));if(Array.isArray(list))saved=list}catch{}
+ function refresh(id=''){
+  menu.length=1;
+  for(const [list,label,prefix] of [[builtins,'標準','b'],[saved,'登録済み','s']]){
+   if(!list.length)continue;
+   const group=document.createElement('optgroup');group.label=label;
+   list.forEach((p,i)=>group.append(new Option(p.name,prefix+i)));menu.append(group);
+  }
+  menu.value=id;$('configDelete').disabled=!id.startsWith('s');
+ }
+ function persist(list,id){
+  localStorage.setItem(key,JSON.stringify(list));saved=list;refresh(id);
+ }
+ function safely(action){try{action()}catch(e){note(e.message)}}
+ function reset(){refresh();name.value='';note(hint)}
+ menu.onchange=()=>safely(()=>{
+  const id=menu.value;
+  if(!id){load({...Object.fromEntries(portable.map(k=>[k,opts[k]])),readScope:!opts.earlySpeech?'off':opts.autoReadText?'all':'voice'});reset();return}
+  const custom=id.startsWith('s'),p=custom?validate(saved[+id.slice(1)]):builtins[+id.slice(1)];
+  load(p.settings);name.value=custom?p.name:'';
+  $('configDelete').disabled=!custom;
+  note((custom?'登録した設定':'生成条件・指示・逐次読み上げ')+'を読み込みました。下の「保存」で反映します。Web検索の状態は変わりません。');
+ });
+ name.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('configSave').click()}
+ };
+ $('configSave').onclick=()=>safely(()=>{
+  if(!validName(name.value)){name.focus();throw Error('プリセット名を入力してください。')}
+  const p=snapshot(),list=saved.slice();let i=list.findIndex(x=>x.name===p.name);
+  if(i>=0&&!confirm('「'+p.name+'」を上書きしますか？'))return;
+  if(i<0)i=list.length;list[i]=p;persist(list,'s'+i);
+  note('「'+p.name+'」を登録しました。会話への反映は下の「保存」です。');
+ });
+ $('configDelete').onclick=()=>safely(()=>{
+  if(!menu.value.startsWith('s'))return;
+  const i=+menu.value.slice(1);
+  if(!confirm('「'+saved[i].name+'」を削除しますか？'))return;
+  persist(saved.filter((_,j)=>i!==j),'');name.value='';note('登録を削除しました。使用中の設定は変わりません。');
+ });
+ $('configExport').onclick=()=>safely(()=>{
+  const p=snapshot();
+  if(p.settings.ttsCharacter.startsWith('saved-'))throw Error('マイボイスはこのPC専用です。標準の声を選んで書き出してください。');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));a.download='StrataChat-settings.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);note('システムプロンプトと声の説明を含むJSONを書き出しました。共有前に内容を確認してください。');
+ });
+ $('configImport').onclick=()=>$('configFile').click();
+ $('configFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+   const p=validate(JSON.parse(await file.text()));
+   if(!$('settings').open)return;
+   load(p.settings);refresh();name.value=p.name;
+   note('内容を確認し、「登録」で一覧に追加、下の「保存」で反映します。');
+  }catch(err){note(err instanceof SyntaxError?'JSONを読み込めませんでした。':err.message)}
+ };
+ return {reset};
 })();
