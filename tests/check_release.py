@@ -51,7 +51,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
                 for payload in (original,original.replace(b'\x00',b'')):
                     assert not re.search(rb'192\.168\.0\.(?!0/16\b)\d+\b',payload),path
         screens={p for p in paths if p.startswith('docs/images/')}
-        assert len(screens)==12 and {'docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
+        assert len(screens)==15 and {'docs/images/title.png','docs/images/model-quick.png','docs/images/settings-search.png','docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
         for image in screens:
             assert z.read(image)==Path(image).read_bytes(),image
         assert '## インストール' in z.read('README.md').decode()

@@ -41,6 +41,17 @@ class ModelControl(unittest.TestCase):
         self.strata.assert_not_called()
         self.post.assert_not_called()
 
+    def test_quick_switch_uses_native_defaults_and_reuses_loaded_target(self):
+        args = dict(self.args, exclusive=False, loadNow=True, options={})
+        loaded = dict(self.info, live=["new"], instances={"i1":"new"})
+        self.lm.side_effect = [(self.info,""), (self.info,""), (loaded,""), (loaded,"")]
+        self.post.return_value = "i1"
+        self.assertTrue(app.manage_models(args)["done"])
+        self.assertTrue(app.manage_models(args)["done"])
+        self.post.assert_called_once()
+        self.assertEqual(self.post.call_args.args[-2:], ("load", {"model":"new", "echo_load_config":True}))
+        self.strata.assert_not_called()
+
     def test_disabled(self):
         self.assertTrue(app.manage_models(dict(self.args,exclusive=False))["done"])
         self.strata.assert_not_called()

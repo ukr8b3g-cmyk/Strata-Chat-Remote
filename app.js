@@ -279,6 +279,12 @@ $('params').onsubmit=async e=>{
 };
 for(const b of document.querySelectorAll('[data-close]')) b.onclick=()=>b.closest('dialog').close();
 function modelName(id){
+ const family=id?.match(/^(lfm\d+(?:\.\d+)?|gemma-\d+)-(e?\d+(?:\.\d+)?b)(?:-(.+))?$/i);
+ if(family){
+  const [,name,size,variant]=family;
+  const label=name.toUpperCase().replace('GEMMA-','Gemma ')+' '+size.toUpperCase();
+  return variant?label+' · '+variant.replace(/^uncensored(?=-|$)/i,'Uncensored').replace(/-hauhaucs-aggressive$/i,' · HauhauCS Aggressive'):label;
+ }
  return id?id.replace(/^qwen3\.5-([24])b$/i,'Qwen3.5 $1B').replace(/^qwen4-35b-a3b-/i,'Qwen4 35B-A3B · ').replace(/compact$/i,'Compact').replace(/gsq-rco-iq([23])_(xxs|s)/i,(_,n,x)=>'GSQ-RCO-IQ'+n+'_'+x.toUpperCase()):'Strata';
 }
 let lmReasoning={},lmLive=new Set();
@@ -407,7 +413,11 @@ function displayModel(){
  const menu=$('model');desk.switchModel(menu.value);
  $('modelLabel').textContent=menu.value?modelName(menu.value):'モデルを選択';
  $('chooseModel').title=menu.value||'モデルを選択';
- $('chooseModel').setAttribute('aria-label','モデルを選択 '+$('modelLabel').textContent);
+ const state=usingLM()&&menu.value?(lmLive.has(menu.value)?'使用中':'未読み込み'):'モデル';
+ const caption=$('chooseModel').querySelector('small');
+ caption.textContent=state;
+ caption.classList.toggle('modelState',state!=='モデル');
+ $('chooseModel').setAttribute('aria-label','モデルを選択 '+$('modelLabel').textContent+' '+state);
  $('modelId').textContent=menu.value;
  if(usingLM())showLoadSettings(menu.value);
  syncEffort();
@@ -495,15 +505,61 @@ function fillServerMenu(){
   return optionRow(label,p.host?detail+p.host+':'+p.port:'アドレスを設定',current,()=>changeServer(name));
  }));
 }
+async function chooseQuickModel(option){
+ const menu=$('model'),id=option.value,previous=menu.value;
+ if(menu.disabled||!menu.contains(option)||switching||changingServer||job||mediaBusy)return;
+ if(!usingLM()){
+  menu.value=id;menu.onchange();return;
+ }
+ if(id===previous&&lmLive.has(id))return;
+ const trigger=$('chooseModel'),key=modelKey(),endpoint=config.endpoint;
+ const caption=trigger.querySelector('small');
+ switching=true;lockHeader();
+ menu.disabled=$('send').disabled=true;
+ trigger.setAttribute('aria-busy','true');
+ caption.textContent=lmLive.has(id)?'切り替え中…':'読み込み中…';
+ $('modelLabel').textContent=modelName(id);
+ trigger.setAttribute('aria-label',caption.textContent+' '+modelName(id));
+ notice();
+ try{
+  await modelAction('prepare',id,{loadNow:true,options:storedLoad(id)||{}});
+  const data=await api('verify',{endpoint,model:id});
+  if(data.model!==id||!data.live?.includes(id))throw Error('LM Studio で読み込みを確認できませんでした。');
+  setModels(data);
+  localStorage.setItem(key,id);
+  status('接続済み',true);
+ }catch(e){
+  // The previous instance may already have been released before a failed load.
+  if(!e.cancelled){
+   try{
+    const data=await api('verify',{endpoint,model:previous});
+    setModels({...data,model:data.models.includes(previous)?previous:''});
+   }catch{
+    menu.replaceChildren();lmLive.clear();status('未接続');displayModel();
+   }
+  }else displayModel();
+  notice(e.cancelled?'切り替えをキャンセルしました。':modelName(id)+' に切り替えられませんでした。'+message(e));
+ }finally{
+  trigger.removeAttribute('aria-busy');
+  switching=false;menu.disabled=!menu.length;
+  $('send').disabled=false;
+  $('lmLoad').disabled=$('lmReset').disabled=!menu.value;
+  lockHeader();
+  if(document.activeElement===document.body)trigger.focus({preventScroll:true});
+ }
+}
 function fillModelMenu(){
- const menu=$('model');
+ const menu=$('model'),lm=usingLM();
  $('quickModels').replaceChildren(...Array.from(menu.options,o=>{
-  const row=optionRow(modelName(o.value),o.text.startsWith('読み込み済み · ')?'読み込み済み':'',o.selected,()=>{
-   if(!menu.disabled&&menu.contains(o)){menu.value=o.value;menu.onchange()}
-  });
+  const loaded=!lm||lmLive.has(o.value);
+  const [label,variant]=modelName(o.value).split(/ · (.*)/s);
+  const row=optionRow(label,variant,o.selected,()=>chooseQuickModel(o));
+  row.title=o.value;
+  row.append(node('small','modelAction',loaded?(o.selected?'使用中':'切り替える'):'読み込む'));
   row.disabled=menu.disabled;
   return row;
  }));
+ if(lm&&menu.length)$('quickModels').prepend(node('p','','選ぶと読み込みが始まり、完了後に切り替わります。'));
  if(!menu.length)$('quickModels').append(node('p','',config.saved?'モデルがありません。一覧を更新してください。':'接続先を設定してください。'));
  $('modelSettings').textContent=usingLM()?'モデルの読み込み・解放':'モデルの読み込み・設定';
  $('modelSettings').prepend(icon('sliders'));
@@ -733,7 +789,7 @@ $('loadInstalled').onclick=async()=>{
 };
 $('reloadModels').onclick=refreshPicker;
 async function refreshModels(){
- if(job||!config?.saved||$('reloadModels').disabled)return;
+ if(job||switching||!config?.saved||$('reloadModels').disabled)return;
  const port=config.port,endpoint=config.endpoint,version=++refreshVersion;
  $('refresh').disabled=$('reloadModels').disabled=$('model').disabled=true;
  if(usingLM()){
@@ -785,7 +841,7 @@ function renderEndpoint(){
 }
 $('endpoint').onchange=renderEndpoint;
 function network(endpoint=config.endpoint){
- if(changingServer||job||mediaBusy)return;
+ if(changingServer||switching||job||mediaBusy)return;
  $('endpoint').value=endpoint;
  renderEndpoint();
  $('result').textContent='';
@@ -2100,7 +2156,13 @@ async function send(retry=false,voiceTurn=null){
    if(e.webProgress){info.textContent=e.webProgress;window.voiceTalk?.progress?.(e.webProgress)}
    if(e.web){answer.web=e.web;window.voiceTalk?.progress?.('資料 '+e.web.sources.length+'件 · 回答を生成中');info.textContent=(e.web.sources[0]?.scope||'資料を取得しました')+'。回答を生成中…'}
    if(e.text||e.thinking){
-    if(!first&&usingLM())status('接続済み',true);
+    if(!first&&usingLM()){
+     status('接続済み',true);
+     // JIT may have loaded the selected model after the pre-chat inventory.
+     if(answer.model===$('model').value&&!lmLive.has(answer.model)){
+      lmLive.add(answer.model);displayModel();
+     }
+    }
     first||=performance.now();
     if(e.thinking){answer.thinking+=e.thinking;thoughtDelta+=e.thinking}
     if(e.text){

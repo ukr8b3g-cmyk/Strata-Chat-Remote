@@ -433,7 +433,7 @@ def manage_models(args):
             managed.discard((n,host,strata_port if n=="strata" else port,iid))
         if exclusive and not lm and known and lm_verify(lm_name,{})[0]["instances"]:
             raise ValueError("LM Studio に使用中のモデルがあります。")
-        if lm and (action=="load" or (action=="prepare" and (switching or args.get("options")) and target not in info["live"])):
+        if lm and (action=="load" or (action=="prepare" and (switching or args.get("loadNow") is True or args.get("options")) and target not in info["live"])):
             current = lm_verify(name,lm_args,strict=True)[0]
             if target in current["live"] or (exclusive and current["live"]):
                 raise ValueError("モデルの状態が変わりました。再確認してください。")

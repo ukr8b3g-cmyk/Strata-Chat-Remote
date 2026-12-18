@@ -47,14 +47,22 @@ let browser;
    if((await instances()).length)throw Error('Other LM Studio model in use');
    const free=Number(execFileSync('nvidia-smi',['--query-gpu=memory.free','--format=csv,noheader,nounits'],{encoding:'utf8'}).trim());
    if(!(free>=9500))throw Error('Insufficient VRAM headroom');
-   await p.click('#chooseModel');await p.getByRole('menuitemradio',{name:id.endsWith('2b')?'Qwen3.5 2B':'Qwen3.5 4B'}).click();
-   await p.click('#new');await p.fill('#prompt','日本の首都はどこですか。地名だけで答えてください。');
+   let owned;
    try{
+    await p.click('#chooseModel');
+    const response=p.waitForResponse(r=>r.url().endsWith('/model-action')&&r.request().postDataJSON().model===id,{timeout:180000});
+    await p.getByRole('menuitemradio',{name:id.endsWith('2b')?'Qwen3.5 2B':'Qwen3.5 4B'}).click();
+    assert.equal((await (await response).json()).done,true);
+    await p.waitForFunction(id=>!switching&&$('model').value===id&&lmLive.has(id),id);
+    const loaded=await instances();
+    assert.deepEqual(loaded.map(m=>m.id),[id]);
+    owned=loaded[0];
+    await p.click('#new');await p.fill('#prompt','日本の首都はどこですか。地名だけで答えてください。');
     await p.click('#send');await p.waitForFunction(()=>current&&!job&&current.messages.length===2,null,{timeout:90000});
     const a=await p.evaluate(()=>current.messages.at(-1));assert.equal(a.model,id);assert.match(a.content,/東京/);assert.ok(!a.thinking);
     console.log('PASS streamed Japanese reply, reasoning off',id,a.content.slice(0,15));
    }finally{
-    const mine=(await instances()).find(m=>m.id===id&&m.remaining_ttl_seconds>0&&m.remaining_ttl_seconds<=600);
+    const mine=owned&&(await instances()).find(m=>m.id===owned.id&&JSON.stringify(m.config)===JSON.stringify(owned.config));
     if(mine){const r=await fetch(api+'/unload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instance_id:id})});assert.ok(r.ok)}
    }
   }

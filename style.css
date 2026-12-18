@@ -341,7 +341,15 @@ header .dropTrigger{display:flex;justify-content:flex-start;min-width:0;height:5
 header>.spacer{min-width:0}
 header>#prefs{flex:none;white-space:nowrap}
 .headerMenu{inset:auto;margin:0;position:fixed;overflow-y:auto;width:min(316px,100vw - 16px);font-size:14px}
-#modelMenu{width:min(380px,100vw - 16px)}
+#modelMenu{width:min(392px,100vw - 16px)}
+#quickModels p{margin:2px 0 6px}
+#quickModels .menuChoice span{gap:2px;line-height:1.45;white-space:normal}
+#quickModels .modelAction{margin-left:auto;white-space:nowrap;font-weight:500}
+#quickModels [aria-checked=true] .modelAction,#quickModels button:is(:hover,:focus-visible) .modelAction{color:var(--accent)}
+#chooseModel small{overflow:hidden;text-overflow:ellipsis}
+@media(min-width:621px){#chooseModel .modelState:before{content:"モデル · "}}
+#chooseModel[aria-busy=true]{opacity:1;cursor:progress}
+#chooseModel[aria-busy=true] small{color:var(--accent)}
 .headerMenu button{width:100%;justify-content:start;padding:9px 11px;text-align:left;gap:11px;color:var(--ink);border-radius:7px}
 .headerMenu button:focus-visible{outline-offset:-2px}
 .headerMenu button[aria-checked=true]{background:var(--tint);color:var(--accent)}

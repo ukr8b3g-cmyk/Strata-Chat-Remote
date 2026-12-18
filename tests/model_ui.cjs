@@ -11,7 +11,9 @@ module.exports=async(p,click,save)=>{
  const profile=await p.evaluate(()=>{config.profiles['lm-lan'].host='192.168.10.52';return config.profiles});
  const [q2,q4,g]=['qwen3.5-2b','qwen3.5-4b','gemma-4-e4b-uncensored-hauhaucs-aggressive'];
  const lfm='LiquidAI/LFM3-1.7B-Q4_K_M.gguf';
- const models=[q2,q4,g,'other',lfm];
+ const sample='lfm3-1.7b-uncensored';
+ const models=[sample,g,q4,q2];
+ let mode='';
  const actions=[];
  let busy=false;
  let current='',instance='',ctx=0;
@@ -24,6 +26,13 @@ module.exports=async(p,click,save)=>{
  });
  await p.route('**/model-action',async r=>{
   const a=r.request().postDataJSON();actions.push(a);
+  if(a.action==='prepare'&&a.loadNow){
+   const state=await p.evaluate(()=>[$('chooseModel').getAttribute('aria-busy'),$('connection').disabled,$('send').disabled,$('model').value]);
+   if(state[0]!=='true'||!state[1]||!state[2])return r.fulfill({json:{error:'busy state missing'}});
+   if(mode==='cancel')return r.fulfill({json:{confirm:[[current,instance,'instance']]}});
+   if(mode==='error')return r.fulfill({json:{error:'読み込み失敗'}});
+   instance=mode==='missing'?'':a.model;ctx=a.options.context_length||4096;
+  }
   if(a.action==='load'){
    busy=await p.evaluate(()=>$('lmLoad').getAttribute('aria-busy')==='true'&&$('lmLoad').disabled&&$('lmReset').disabled);
    instance=a.model;ctx=a.options.context_length;
@@ -46,7 +55,41 @@ module.exports=async(p,click,save)=>{
  await goSettings('presets');await p.fill('#configName','手動テスト');await click('#configSave');
  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('chat.configPresets.v1'))[0].settings.topK),31);
  await goSettings('chat');await p.uncheck('#autoName');await save();
- const select=async id=>{await click('#chooseModel');await p.locator('#quickModels button').nth(models.indexOf(id)).click()};
+ const choose=async id=>{
+  await click('#chooseModel');
+  await p.locator('#quickModels .menuChoice').nth(models.indexOf(id)).click();
+  await p.waitForFunction(()=>!switching);
+ };
+ const select=async id=>{
+  await choose(id);
+  assert.equal(await p.inputValue('#model'),id);
+  assert.equal(instance,id);
+  assert.equal(await p.evaluate(()=>localStorage.getItem(modelKey())),id);
+  assert.equal(await p.textContent('#chooseModel small'),'使用中');
+ };
+ assert.equal(actions.length,0);
+ await select(q2);assert.equal(actions.length,1);
+ await select(q2);assert.equal(actions.length,1);
+ await select(sample);
+ await click('#chooseModel');
+ const menu=p.locator('#modelMenu');
+ assert.match(await menu.innerText(),/LFM3 1\.7B/);
+ assert.match(await menu.innerText(),/Gemma 4 E4B/);
+ await menu.screenshot({path:dir+'/quick-models.png',animations:'disabled'});
+ await p.keyboard.press('Escape');
+ models.push('other',lfm);
+ for(const failure of ['cancel','error','missing']){
+  mode=failure;
+  if(mode==='cancel')p.once('dialog',d=>d.dismiss());
+  await choose(q4);
+  assert.equal(await p.inputValue('#model'),sample);
+  assert.equal(await p.evaluate(()=>localStorage.getItem(modelKey())),sample);
+  assert.match(await p.textContent('#notice'),failure==='cancel'?/キャンセル/:/切り替えられません/);
+  assert.equal(await p.textContent('#chooseModel small'),failure==='missing'?'未読み込み':'使用中');
+ }
+ mode='';
+ assert.equal(await p.locator('.assistant').count(),0);
+ console.log('PASS quick switch, active reuse, cancel, failed load and missing instance');
  for(const [m,v] of [[q4,[.7,.8,20]],[g,[1,.95,64]],['other',[.7,.9,0]],[q2,[.42,.75,31]]]){
   await select(m);await settings();assert.deepEqual(await values(),v);
   if(m===g){await goSettings('model');await p.locator('#temp').scrollIntoViewIfNeeded();await snap('auto')}
@@ -57,6 +100,7 @@ module.exports=async(p,click,save)=>{
  await p.fill('#prompt','確認');await click('#send');await p.waitForFunction(()=>!job&&document.querySelector('.assistant')).catch(async e=>{console.log(actions,requests.length,await p.evaluate(()=>[!!job,switching,$('notice').textContent,$('prompt').value,$('model').value,$('send').disabled]));throw e});
  assert.deepEqual([requests[0].temperature,requests[0].top_p,requests[0].top_k],[.42,.75,31]);
  const open=async()=>{await click('#chooseModel');await click('#modelSettings');await p.waitForFunction(()=>!$('model').disabled)};
+ instance=''; // Simulate a server-side idle unload.
  await open();
  assert.equal(await p.textContent('#lmLoad'),'モデルを読み込む');
  await p.selectOption('#lmContext','16384');await p.selectOption('#lmKV','off');
@@ -73,6 +117,7 @@ module.exports=async(p,click,save)=>{
  p.once('dialog',d=>d.accept());await click('#residents button');await p.waitForFunction(()=>!switching&&!$('reloadModels').disabled);
  assert.equal(instance,'');assert.equal(await p.textContent('#lmLoad'),'モデルを読み込む');
  assert.equal(await p.inputValue('#lmContext'),'16384');await click('#picker .primary');
+ await select(q2);assert.equal(actions.at(-1).options.context_length,16384);
  await settings();assert.deepEqual(await values(),[.42,.75,31]);
  await p.selectOption('#preset','auto');assert.deepEqual(await values(),[1,1,20]);await snap('settings-small');
  assert.ok(await p.evaluate(()=>$('params').querySelector('.fields').scrollWidth<=$('params').querySelector('.fields').clientWidth+1));
