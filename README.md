@@ -4,6 +4,14 @@
 
 **Windows で動くローカル AI と、日本語の文字や声で会話するためのアプリです。** メイン PC の GPU を画像生成に使っている間も、手元の少し古いサブ PC で Qwen4-35B-A3B を動かして話したい。そんな使い方から作り始めました。今は PC 1台でも、Strata または LM Studio を選んで使えます。
 
+[Windows 版をダウンロード（StrataChat-Setup.exe）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest/download/StrataChat-Setup.exe)　｜　[リリース情報・SHA256](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest)
+
+**LM Studio をお使いの方へ**　すでに会話モデルがあれば、そのまま使えます。初めての方は [LM Studio](https://lmstudio.ai/) の「Model Search」で [LFM3 1.7B（AtomicChat の Uncensored 版）](https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF/blob/main/LFM3-1.7B-Uncensored-AD-Q6_K.gguf) や [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/main/Qwen3.5-2B-Q4_K_S.gguf) などから **1つだけ** 選び、モデルを動かす PC にダウンロードしてください。
+
+**会話モデルは別途用意します。** 本体のインストール時に大容量のモデルを自動取得することはありません。マイク入力・読み上げ用のモデルは、必要なときに「接続設定 → 音声機能と診断」で選び、「追加・修復」を押すとアプリが取得します。
+
+[自分で設定する](#インストール)　｜　[動作確認済みのモデルとファイル](#会話モデルの入手先)　｜　[Codex や Claude Code に頼む](#セットアップを依頼する)
+
 ![チャット画面の上部で LM Studio（セカンドPC）に接続し、LFM3 1.7B を使用中の例](docs/images/chat-home.png)
 
 - **作業中も声で会話**　マイクで話すと、返答を最初の一文から読み上げられます。返事の長さや割り込みを調整でき、アバターは別のディスプレイにも置けます。
@@ -35,16 +43,17 @@ LAN 経由で LM Studio に同じ日本語の情景描写を依頼し、各回 2
 
 </details>
 
-### Codex や Claude Code にセットアップを頼む場合
+### セットアップを依頼する
 
-このリポジトリの URL を渡すか、ダウンロードしたフォルダーを開いて、次の文を貼り付けます。PCを操作できる環境で使ってください。「1台」を「2台」に書き換えると、PCごとの作業を分けて確認できます。
+PC を操作できる Codex や Claude Code などに、次の文をそのまま渡せます。2台で使う場合は「1台」を「2台」に変え、どちらの PC でモデルを動かすか伝えてください。
 
-> このリポジトリの README を読み、Windows PC 1台で Strata Chat Remote を使えるようにしてください。
-> まず既存のアプリ、モデル、空きメモリと接続先を確認してください。使えるものはそのまま使い、足りないものと必要な容量を教えてください。
-> インストーラーがなければ README の手順でビルドしてください。最初は文字チャットで「こんにちは」に返事が届くところまで確認してください。
-> API キーは私がアプリに直接入力します。外部公開やファイアウォールの変更は行わず、音声と遠隔切り替えは必要か確認してください。
+> https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote の README を読み、Windows PC 1台で Strata Chat Remote を LM Studio に接続してください。
+>
+> インストール済みのアプリと会話モデルを確認し、使えるものはそのまま使ってください。会話モデルがなければ、必要な空き容量と入手先を教えてください。モデルは私が選んでダウンロードします。
+>
+> 最新リリースのインストーラーを使い、文字チャットで「こんにちは」に返事が届くところまで確認してください。API キーは私が直接入力します。外部公開やファイアウォールの変更はしないでください。
 
-2台で使う場合、メイン PC の作業だけではサブ PC のサーバーは起動しません。サブ PC でも下記のサーバー設定を行ってください。API キー、トークン、ペアリングキーは AI に送らず、それぞれの入力欄に直接貼り付けます。
+**サブ PC を使う場合**　メイン PC から操作できる範囲は、利用するツールや接続環境によって異なります。サブ PC にアクセスできない場合は、そちらでモデルを用意し、サーバーの起動と LAN 共有・認証の設定を行ってください。サブ PC でも支援ツールを使える場合は、その PC の作業だけを依頼できます。API キーやトークン、ペアリングキーはチャットに貼らず、アプリの入力欄に直接入力します。
 
 ## インストール
 
@@ -57,7 +66,7 @@ Windows 11 x64 向けです。**A の LM Studio と B の Strata はどちらか
 | Strata を動かす PC | `StrataModelSwitch-Setup.exe` | Strata のモデルの切り替え・解放や、LAN での自動検出を使うとき |
 | チャットする PC | アプリ内の「音声機能と診断」 | マイクや読み上げを使うとき |
 
-[リリース一覧](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases)の **Assets** から `StrataChat-Setup.exe` をダウンロードします。Strata の遠隔切り替えを使う場合だけ `StrataModelSwitch-Setup.exe` も取得してください。どちらも未署名です。`Get-FileHash` の結果を同じリリースの `SHA256SUMS.txt` と照合できます。ソースから用意する場合は[ビルド手順](#ソースからビルドする場合)をご覧ください。サーバーとモデルは別途入手します。
+[リリース一覧](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases)の **Assets** から `StrataChat-Setup.exe` をダウンロードします。Strata の遠隔切り替えを使う場合だけ [StrataModelSwitch-Setup.exe](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest/download/StrataModelSwitch-Setup.exe) も取得してください。どちらも未署名です。`Get-FileHash` の結果を同じリリースの `SHA256SUMS.txt` と照合できます。ソースから用意する場合は[ビルド手順](#ソースからビルドする場合)をご覧ください。サーバーとモデルは別途入手します。
 
 **メイン PC の準備**　`StrataChat-Setup.exe` を実行し、保存先を確認して「OK」を押します。完了後は「はい」で起動します。次回はデスクトップかスタートメニューの **Strata Chat Remote** から開けます。
 初回は「接続設定を開く」からも設定できます。次に A または B を進め、まず文字で返事が届くことを確認します。
@@ -66,29 +75,33 @@ Windows 11 x64 向けです。**A の LM Studio と B の Strata はどちらか
 
 この手順だけで文字チャットを始められます。Strata Model Switch は使いません。
 
-#### 1. モデルを用意する
+#### 会話モデルの入手先
 
 モデルを実行する PC に [LM Studio](https://lmstudio.ai/) を入れ、左の「Model Search」で使いたいモデルを **1つ** 探します。以下はサブ PC で読み込みと切り替えを確認した例です。名前が似ていても、発行者や量子化が違うと容量や応答が変わります。
 
-| モデル名・検索の目安 | 発行者 | 量子化 | ファイル容量の目安 |
-|---|---|---|---|
-| **LFM3 1.7B Uncensored AD** | AtomicChat | Q6_K | 1.59 GB |
-| Qwen3.5 2B | unsloth | Q4_K_S | 2.54 GB |
-| Qwen3.5 4B | unsloth | Q4_K_S | 3.92 GB |
-| Gemma 4 E4B Uncensored HauhauCS Aggressive | HauhauCS | Q4_K_M | 6.33 GB |
+モデル名のリンクを開くと、Hugging Face で該当する GGUF ファイルを確認できます。LM Studio で探すときは、表と同じ発行者・量子化を選んでください。ブラウザーで同じファイルを別途取得する必要はありません。
+
+| モデル名（ファイルを確認） | 発行者 | 量子化 | GGUF 本体 | 検証時の合計 |
+|---|---|---|---|---|
+| [**LFM3 1.7B Uncensored AD**](https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF/blob/main/LFM3-1.7B-Uncensored-AD-Q6_K.gguf) | AtomicChat | Q6_K | 1.59 GB | 1.59 GB |
+| [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/main/Qwen3.5-2B-Q4_K_S.gguf) | unsloth | Q4_K_S | 1.22 GB | 2.54 GB |
+| [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/main/Qwen3.5-4B-Q4_K_S.gguf) | unsloth | Q4_K_S | 2.59 GB | 3.92 GB |
+| [Gemma 4 E4B Uncensored HauhauCS Aggressive](https://huggingface.co/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive/blob/main/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf) | HauhauCS | Q4_K_M | 5.34 GB | 6.33 GB |
+
+画像を扱うための追加ファイル（`mmproj`）があると、本体だけの容量より大きくなります。表の合計は検証時の目安です。
 
 速度を測ったのは表の先頭の派生版です。[LiquidAI の LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B) とは区別してください。Uncensored と付く派生版は回答傾向が異なることがあります。Qwen3.5 は 2B と 4B の両方でメイン PC から日本語の応答を確認しました。表の容量はファイルサイズで、動作時には追加のメモリが必要です。
 
 ![Qwen3.5 の 2B と 4B。発行者は unsloth、量子化は Q4_K_S](docs/images/lm-models.png)
 
-#### 2. サーバーを起動する
+#### サーバーを起動する
 
 左の「Model Server」を開き、「Developer」の中にある **Local Server** を選びます。サーバーを起動し、ポート番号を確認します。
 
 ![LM Studio 左側の Model Server と Developer の位置](docs/images/lm-menu.png)
 ![Developer 内の Local Server](docs/images/lm-local.png)
 
-#### 3. 同じPCで使うか、別のPCから接続するかを選ぶ
+#### 同じPCで使うか、別のPCから接続するかを選ぶ
 
 ![LM Studio のサーバー設定例。ポート、LAN共有、CORS、自動読み込みの順に確認する](docs/images/lm-settings.png)
 
@@ -107,7 +120,7 @@ Windows 11 x64 向けです。**A の LM Studio と B の Strata はどちらか
 
 CORS はブラウザから別のサーバーに直接アクセスするための設定です。Strata Chat ではアプリが通信するため、オフのままで接続できます。Web検索もアプリ側で行うため、このためにMCPを許可する必要はありません。[LM Studio のサーバー設定](https://lmstudio.ai/docs/developer/core/server/settings)
 
-#### 4. Strata Chat から接続する
+#### Strata Chat から接続する
 
 1. 画面上部の **接続先 → 接続設定** を開き、「接続先」で **LM Studio（このPC）** または **LM Studio（セカンドPC）** を選びます。
 2. この PC では `127.0.0.1` を使います。別の PC ならその PC の LAN 用 IPv4 アドレスを入力します。ポートは LM Studio の表示に合わせます。認証がオンの場合はLM Studioのトークンを入力します。StrataのAPIキーは使えません。
