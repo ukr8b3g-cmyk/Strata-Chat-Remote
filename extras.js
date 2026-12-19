@@ -99,8 +99,8 @@ const settingsPages=(()=>{
  return {open,reveal};
 })();
 const desk=(()=>{
- const fields=['talkPace','talkMode','textMode','accent','surface','keyNew','keyTalk','gapSeconds'];
- const flags=['exclusive','modelPrefs','monitor','summarize','holdVoice'];
+ const fields=['contextMode','talkPace','talkMode','textMode','accent','surface','keyNew','keyTalk','gapSeconds'];
+ const flags=['contextRefs','contextShift','contextMemory','contextSpeech','exclusive','modelPrefs','monitor','summarize','holdVoice'];
  const presets=JSON.parse(localStorage.getItem('voiceLibrary')||'{}');
  const stars=new Set(JSON.parse(localStorage.getItem('voiceStars')||'[]'));
  const menu=$('ttsCharacter'),base=Array.from(menu.children,n=>n.cloneNode(true));
@@ -125,10 +125,22 @@ const desk=(()=>{
   $('keyNew').oninput=$('keyTalk').oninput=()=>$('keyTalk').setCustomValidity('');
  }
  sections();
+ function contextHelp(){
+  const mode=$('contextMode').value,none=$('turns').value==='0';
+  $('contextHelp').textContent=none?'「今回の質問のみ」では前の会話を参照しません。':({
+   off:'文脈の補足を行いません。選択した履歴は送信します。',
+   light:'短い指示だけを加えます。以前の条件の抜粋は作りません。',
+   auto:'「それについて詳しく」などの追い質問に、直前の話題を添えます。',
+   strong:'毎回、直近のやり取りと以前の条件を補足します。入力が長くなります。'
+  })[mode];
+  for(const id of ['contextRefs','contextShift','contextSpeech','contextMemory'])$(id).disabled=none||mode==='off'||(id==='contextMemory'&&mode==='light');
+ }
+ for(const id of ['turns','contextMode'])$(id).addEventListener('change',contextHelp);
  function fillExtra(o){
   $('keyTalk').setCustomValidity('');
   for(const k of fields)$(k).value=o[k];
   for(const k of flags)$(k).checked=o[k];
+  contextHelp();
   $('webSetting').checked=o.webDefault==='always';
   $('talkPace').onchange();
   $('voiceStoreInfo').textContent='';voiceButtons();

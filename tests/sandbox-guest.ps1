@@ -52,8 +52,8 @@ function Check-Links([string]$Title='Strata Chat Remote') {
   $link=$shell.CreateShortcut($linkPath)
   if($link.TargetPath -ne $exe -or $link.WorkingDirectory -ne "$dir\app"){throw 'shortcut'}
  }
- if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.6'){throw 'Wrong package version'}
- Record-Test "PASS $Title v0.2.6 desktop + Start"
+ if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.7'){throw 'Wrong package version'}
+ Record-Test "PASS $Title v0.2.7 desktop + Start"
 }
 $url='http://127.0.0.1:49373'
 function Check-Chat {

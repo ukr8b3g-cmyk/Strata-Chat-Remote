@@ -746,6 +746,8 @@ def restore_history(data):
                 if m["role"] not in ("user", "assistant") or not isinstance(m["content"], str):
                     raise ValueError("会話の形式を確認してください。")
                 msg = dict(role=m["role"], content=m["content"])
+                if m["role"] == "user" and m.get("topicStart") is True:
+                    msg["topicStart"] = True
                 for key in ("model", "thinking", "stats", "note", "voicePersona"):
                     if isinstance(m.get(key), str):
                         msg[key] = m[key]
@@ -947,6 +949,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         files = {"/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-full.png":("avatar-full.png","image/png"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
+                 "/topic.js": ("topic.js", "application/javascript"),
                  "/media.js": ("media.js", "application/javascript"),
                  "/voice_talk.js": ("voice_talk.js", "application/javascript"),
                  "/voice_mic.js": ("voice_mic.js", "application/javascript"),

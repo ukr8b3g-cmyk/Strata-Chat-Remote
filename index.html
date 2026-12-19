@@ -1,7 +1,7 @@
 <!doctype html><html lang="ja"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="session" content="__SESSION__"><title>Strata Chat Remote</title>
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><script defer src="/characters.js"></script><script defer src="/acting.js"></script><script defer src="/app.js"></script><script defer src="/extras.js"></script><script defer src="/setup.js"></script><script defer src="/studio.js"></script><script defer src="/reference.js"></script><script defer src="/media.js"></script><script defer src="/voice_talk.js"></script><link rel="stylesheet" href="/studio.css">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><script defer src="/characters.js"></script><script defer src="/acting.js"></script><script defer src="/topic.js"></script><script defer src="/app.js"></script><script defer src="/extras.js"></script><script defer src="/setup.js"></script><script defer src="/studio.js"></script><script defer src="/reference.js"></script><script defer src="/media.js"></script><script defer src="/voice_talk.js"></script><link rel="stylesheet" href="/studio.css">
 </head><body>
 <aside id="side">
 <div class="brand"><img src="logo.svg" width="34" alt="">Strata Chat<button class="icon" id="collapse" data-i="panel" title="サイドバーを閉じる"></button></div>
@@ -211,7 +211,14 @@
 <label class="row">生成中の文字送信<select id="textMode"></select></label>
 <label class="row"><input type="checkbox" id="ctrl">Ctrl + Enter で送信する</label>
 <label class="row"><input type="checkbox" id="webSetting">Web検索とURLの読み取りを有効にする</label><p>入力欄のWeb検索と連動します。オフではURLも読みません。</p>
-<h4>会話履歴</h4>
+<h4>会話の記憶と文脈</h4>
+<label class="row">会話のつながり<select id="contextMode"><option value="off">オフ（従来どおり）</option><option value="light">軽量</option><option value="auto">自動（推奨）</option><option value="strong">強化</option></select></label>
+<p id="contextHelp"></p>
+<label class="row"><input type="checkbox" id="contextRefs">「それ」などの省略を前の会話から補う</label>
+<label class="row"><input type="checkbox" id="contextShift">話題が変わったら新しい質問を優先する</label>
+<label class="row"><input type="checkbox" id="contextMemory">長い会話で以前の条件や訂正を補う</label>
+<label class="row"><input type="checkbox" id="contextSpeech">音声入力の聞き違いを会話の流れから補う</label>
+<p>履歴を残して話題を変えるには、左のチャット名の「…」から「話題をリセット」を選びます。</p>
 <label class="row">送信する過去のやり取り<select id="turns"><option value="-1">すべて</option><option value="0">今回の質問のみ</option><option value="2">直近2往復</option><option value="5">直近5往復</option><option value="10">直近10往復</option><option value="20">直近20往復</option></select></label>
 <p>過去の添付画像も含みます。</p>
 <label class="row"><input type="checkbox" id="summarize">長い会話の古い部分を自動で要約する</label><p>20往復を超えると、直近10往復より前は要約だけを送ります。元の履歴は残ります。</p>
@@ -422,7 +429,7 @@
 <div id="designChoices"></div><small id="designNote" role="status"></small></div>
 <div class="actions"><button id="designClear">初期化</button><div class="spacer"></div><button id="designUpdate">上書き</button><button id="designSave" class="primary">名前を付けて保存</button></div></dialog>
 <dialog id="confirmBatch"><div class="title"><h2>チャットを削除</h2></div><div class="fields"><p>以下のチャットと下書きを削除します。元に戻せません。</p><ul id="deleteList"></ul><span class="warn" id="deleteError"></span></div><div class="actions"><button data-close>キャンセル</button><button id="commitDelete" class="warn"></button></div></dialog>
-<dialog id="manage"><div class="title"><h2>チャットの管理</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div><form id="rename"><div class="fields"><label for="name">タイトル</label><input id="name" required><label for="folderName">フォルダー</label><input id="folderName" list="folderList" placeholder="未分類"><datalist id="folderList"></datalist><button type="button" id="suggest" data-i="pencil">会話からタイトル案を作成</button><small id="titleStatus" role="status"></small><label class="row"><input type="checkbox" id="pin">上部に固定する</label></div><div class="actions"><button type="button" id="remove">削除</button><div class="spacer"></div><button class="primary">保存</button></div></form></dialog>
+<dialog id="manage"><div class="title"><h2>チャットの管理</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div><form id="rename"><div class="fields"><label for="name">タイトル</label><input id="name" required><label for="folderName">フォルダー</label><input id="folderName" list="folderList" placeholder="未分類"><datalist id="folderList"></datalist><button id="resetTopic" type="button">話題をリセット</button><small>履歴を残し、次の質問からそれ以前の会話をAIに送りません。</small><button type="button" id="suggest" data-i="pencil">会話からタイトル案を作成</button><small id="titleStatus" role="status"></small><label class="row"><input type="checkbox" id="pin">上部に固定する</label></div><div class="actions"><button type="button" id="remove">削除</button><div class="spacer"></div><button class="primary">保存</button></div></form></dialog>
 <dialog id="viewer"><div class="title"><strong id="picName"></strong><button data-close class="icon" title="閉じる" data-i="x"></button></div><img alt="添付画像のプレビュー" id="largePic"></dialog>
 <dialog id="voiceReview"><div class="title"><h2>音声を補正</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
 <div class="fields"><label for="voiceRaw">認識した原文</label><textarea id="voiceRaw" rows="3" readonly></textarea>

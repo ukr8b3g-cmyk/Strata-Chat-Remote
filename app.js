@@ -49,7 +49,7 @@ async function api(path,args) {
  return data;
 }
 const standardJP='原則として日本語で自然に答え、指定があればその言語を使う。外国語、固有名詞、製品名は適切な原表記を保つ。音声入力の誤変換・言い直し・省略は会話の流れから意図を推測し、明らかなら指摘せず補う。意味や重要な操作が変わり得る場合だけ短く確認する。数値・単位・コード・URL・ファイル名を勝手に変えない。途中で途切れた発話は決めつけず続きを促す。質問に直接答え、簡単な話は短く、複雑な話は整理する。毎回の挨拶や復唱を避ける。事実、推測、未確認を区別し、届いた検索結果を活用する。実行していない操作や検索を報告しない。以前の声や方言を引き継がず現在の指定に従う。';
-const defaults={...acting.defaults,earlySpeech:true,autoReadText:false,readMode:'auto',avatarWhen:'talk',avatarSize:131,avatarStyle:"small",fullSize:320,backgroundTalk:false,talkPace:'1500',gapSeconds:1.5,talkMode:'interrupt',textMode:'queue',holdVoice:true,modelPrefs:true,exclusive:true,samplingAuto:true,topK:0,monitor:false,summarize:false,keyNew:'N',keyTalk:'V',surface:'',accent:'',ttsCharacter:'miu',ttsEnding:'',ttsTone:true,ttsGender:'auto',ttsDialect:'auto',ttsAccent:'auto',voicePet:'plush',userName:'',ttsPersonality:'',ttsEngine:'cpu_balance',ttsMode:'fixed',ttsPreset:'character',ttsCustom:'',ttsStyle:'character',ttsStyleCustom:'',ttsRate:1,ttsPurgeEnabled:true,ttsPurgeSeconds:30,voiceEngine:'haas15_q4',transcriptMode:'verbatim',boostTerms:false,voiceTerms:'コーデックス → Codex\nコデックス → Codex\nストラタ → Strata\nコンフィユーアイ → ComfyUI\nコンフィーユーアイ → ComfyUI\nフォージ → Forge',webDefault:'off',system:standardJP,temp:0.7,top:0.9,limit:0,startup:'remember',tray:true,closeTray:true,turns:-1,fontSize:0,wide:false,showStats:true,expandThought:false,autoName:true,light:false,ctrl:false,effort:'none'};
+const defaults={...acting.defaults,earlySpeech:true,autoReadText:false,readMode:'auto',avatarWhen:'talk',avatarSize:131,avatarStyle:"small",fullSize:320,backgroundTalk:false,talkPace:'1500',gapSeconds:1.5,talkMode:'interrupt',textMode:'queue',holdVoice:true,modelPrefs:true,exclusive:true,samplingAuto:true,topK:0,monitor:false,summarize:false,contextMode:'auto',contextRefs:true,contextShift:true,contextSpeech:true,contextMemory:true,keyNew:'N',keyTalk:'V',surface:'',accent:'',ttsCharacter:'miu',ttsEnding:'',ttsTone:true,ttsGender:'auto',ttsDialect:'auto',ttsAccent:'auto',voicePet:'plush',userName:'',ttsPersonality:'',ttsEngine:'cpu_balance',ttsMode:'fixed',ttsPreset:'character',ttsCustom:'',ttsStyle:'character',ttsStyleCustom:'',ttsRate:1,ttsPurgeEnabled:true,ttsPurgeSeconds:30,voiceEngine:'haas15_q4',transcriptMode:'verbatim',boostTerms:false,voiceTerms:'コーデックス → Codex\nコデックス → Codex\nストラタ → Strata\nコンフィユーアイ → ComfyUI\nコンフィーユーアイ → ComfyUI\nフォージ → Forge',webDefault:'off',system:standardJP,temp:0.7,top:0.9,limit:0,startup:'remember',tray:true,closeTray:true,turns:-1,fontSize:0,wide:false,showStats:true,expandThought:false,autoName:true,light:false,ctrl:false,effort:'none'};
 const savedPrefs=JSON.parse(localStorage.getItem('prefs')||'{}');
 let opts={...defaults,...savedPrefs};
 opts.avatarSize=Number.isInteger(opts.avatarSize)?Math.max(72,Math.min(300,opts.avatarSize)):defaults.avatarSize;
@@ -1027,13 +1027,24 @@ $('commitDelete').onclick=async()=>{
  }catch(e){$('deleteError').textContent=message(e)}
  finally{for(const b of dialog.querySelectorAll('button'))b.disabled=false}
 };
+const resetKey=c=>'resetTopic:'+c.id;
+const pendingTopic=c=>!!c&&!!localStorage.getItem(resetKey(c));
+$('resetTopic').onclick=()=>{
+ if(!editing||job||mediaBusy)return;
+ const clear=pendingTopic(editing);
+ if(clear)localStorage.removeItem(resetKey(editing));else localStorage.setItem(resetKey(editing),'1');
+ $('manage').close();
+ if(editing!==current)select(editing);
+ render();
+ $('prompt').focus();
+};
 const historyRows=new WeakMap();
 function historyRow(c){
  let entry=historyRows.get(c);
  if(!entry){
   const row=node('div','item'),check=node('input'),open=button('',null,()=>select(c));
-  const more=button('','more',()=>{editing=c;$('folderName').value=c.folder||'';$('name').value=c.title;$('titleStatus').textContent='';$('pin').checked=!!c.pin;$('manage').showModal()});
-  more.title='タイトル変更・固定・削除';more.setAttribute('aria-label',more.title);more.className='icon';
+  const more=button('','more',()=>{editing=c;$('resetTopic').textContent=pendingTopic(c)?'話題のリセットを取り消す':'話題をリセット';$('folderName').value=c.folder||'';$('name').value=c.title;$('titleStatus').textContent='';$('pin').checked=!!c.pin;$('manage').showModal()});
+  more.title='タイトル変更・固定・削除・話題をリセット';more.setAttribute('aria-label',more.title);more.className='icon';
   check.type='checkbox';
   check.onchange=()=>{
    if(check.checked)checkedChats.add(c.id);else checkedChats.delete(c.id);
@@ -1098,7 +1109,7 @@ async function save(c){
  historyList();
 }
 async function suggestTitle(chat,task){
- const turns=chat.messages.filter(m=>m.content);
+ const turns=topic.section(chat.messages).filter(m=>m.content);
  const sample=(turns.length>6?[...turns.slice(0,2),...turns.slice(-4)]:turns)
   .map(m=>({role:m.role,text:(m.role==='assistant'?cleanReply(m.content):m.content).slice(0,800)}));
  const messages=[
@@ -1665,7 +1676,14 @@ function readingText(plain,profile){
    })).join('');
  }
  let result=plain;
- if(ending==='nanoda')result=nanodaReading(plain);
+ if(ending==='nanoda'){
+  const fixed=speechParts(plain).map((part,i)=>i%2?part:part
+   .replace(/(?<=[たるいう])んだな(?=[。！？!?\s]|$)/gu,'のだ')
+   .replace(/(?<=やすい|にくい|しい|ない|たい)ですなのだ/gu,'のだ')
+   .replace(/(?:(?<=[一-龥ァ-ヶ])だ(?:な)?|^だな|ですな)のだ(?=[よねぞっ〜ーか。！？!?\s]|$)/gu,'なのだ')
+  ).join('');
+  result=speechParts(nanodaReading(fixed)).map((part,i)=>i%2?part:part.replace(/のだ([。！？!?])\s*なのだ[。！？!?]/g,'のだ$1')).join('');
+ }
  else if(endings[ending]){
   const suffix=endings[ending][0];
   result=speechParts(plain).map((part,i)=>i%2?part:part.replace(/[^。！？!?\n]+/g,line=>{
@@ -1925,7 +1943,7 @@ async function readAnswer(event,index,text,settings=opts,voiceOwner=null,channel
   const profile=voiceProfile(settings),turn=voiceOwner?.output;
   const started=performance.now();
   const selected=settings.ttsEngine==='auto'?(await api('tts-choice',{})).engine:settings.ttsEngine;
-  const prior=current?.messages[index],context=index>=0&&current?current.messages.slice(0,index):[];
+  const prior=current?.messages[index],context=index>=0&&current?topic.section(current.messages.slice(0,index)):[];
   const script=settings.audition==='castPlay',test=settings.audition==='readingTest';
   const rows=script?acting.cast(text,settings):[{text,profile,settings}];
   const cast=[...new Set(rows.map(row=>row.profile.tts.speaker).filter(Boolean))];
@@ -2092,6 +2110,7 @@ function render(){
   last.remove();
  }
  log.classList.toggle('generating',!!job);
+ $('prompt').placeholder=pendingTopic(current)?'新しい話題を入力…（以前の会話は送りません）':'質問やURLを入力…';
  $('welcome').hidden=!!current;$('export').disabled=!current||!!job;
  $('stats').textContent='';
  if(!current)return;
@@ -2099,6 +2118,7 @@ function render(){
   if(i<keep){if(opts.showStats&&m.stats)$('stats').textContent=m.stats;return}
   visibleRows.push({...m,msg:m});
   const user=m.role==='user',el=node('section','msg '+m.role);
+  if(user&&m.topicStart)el.append(node('small','topicStart','ここから新しい話題'));
   if(!user){
    const label=node('div','author',modelName(m.model)),img=node('img');img.src='logo.svg';img.alt='';label.prepend(img);el.append(label);
    if(m.thinking||m.live){
@@ -2147,6 +2167,7 @@ function render(){
      if(($('prompt').value||draftImages().length)&&!confirm('現在の入力を置き換えますか？'))return;
      const original=current;
      select({id:crypto.randomUUID(),title:original.title+'（分岐）',folder:original.folder,messages:original.messages.slice(0,i)});
+     if(m.topicStart)localStorage.setItem(resetKey(current),'1');
      draftImages().push(...(m.images||[]));previewDraft();input(text);
      if(m.query)for(const url of messageUrls())if(!m.query.includes(url))skippedUrls.add(url);
      render();$('prompt').focus();
@@ -2210,6 +2231,7 @@ async function send(retry=false,voiceTurn=null){
  const prior=retry?current.messages.findLast(m=>m.role==='user'):null;
  // Freeze the visible switch before clearing the draft or restoring a previous request.
  const useWeb=webEnabled()&&config.web&&voiceTurn?.allowWeb!==false;
+ const dictated=!retry&&!voiceTurn&&!$('voiceTools').hidden;
  const composed=voiceTurn?.text??$('prompt').value;
  const urls=useWeb&&!retry?messageUrls(composed).filter(url=>voiceTurn||!skippedUrls.has(url)):[];
  const query=!useWeb?null:retry?prior?.query:urls.length?urls:automaticSearch(composed);
@@ -2249,8 +2271,10 @@ async function send(retry=false,voiceTurn=null){
    current={id:crypto.randomUUID(),title:c.title+'（再生成）',folder:c.folder,messages:c.messages.slice(0,-1)};
   }else{
    if(!retry){
-    c.messages.push({role:'user',content:text,images,query,extraSearch});
+    const reset=pendingTopic(c);
+    c.messages.push({role:'user',content:text,images,query,extraSearch,...(reset?{topicStart:true}:{})});
     try{await save(c)}catch(e){c.messages.pop();throw e}
+    if(reset)localStorage.removeItem(resetKey(c));
     if(!voiceTurn){imageDrafts.delete(draftKey());localStorage.removeItem('noWeb:'+draftKey());autoSkipped=false;skippedUrls.clear();localStorage.removeItem('skip:'+draftKey());input('');}
    }
    current=c;if(voiceTurn?.owner)voiceTurn.owner.chat=c;
@@ -2261,14 +2285,7 @@ async function send(retry=false,voiceTurn=null){
   const settings=voiceTurn?.voiceSettings||opts;
   const profile=voiceTurn?.owner?voiceProfile(settings):{key:''};
   const userName=settings.userName||'';
-  const history=current.messages.filter(m=>m.content);
-  let skipped=[];
-  if(opts.turns>=0){
-   let remaining=opts.turns;
-   for(let i=history.length-1;i>=0;i--){
-    if(history[i].role==='user'&&remaining--===0){skipped=history.splice(0,i);break}
-   }
-  }
+  const {history,skipped}=topic.select(current.messages,opts);
   const cleanEcho=priorVoiceStyles(skipped,profile);
   let resetVoice=false;
   const messages=history.map(m=>{
@@ -2283,8 +2300,8 @@ async function send(retry=false,voiceTurn=null){
    }
    return {role:m.role,content,images:m.images};
   });
+  const rules=[opts.system.trim(),...topic.assist(messages,opts,!!owner||dictated)];
   desk.compact(messages);
-  const rules=[opts.system.trim()];
   rules.push(showEmoji
    ?'通常の会話では短い返事でも、内容に合う絵文字を文末に1つ添えてください。コード、引用、翻訳、指定の書式、深刻な話題には付けず、ユーザーの指示を優先してください。'
    :'回答の文章には絵文字を使わないでください。コードやURLは原文を保ってください。');
@@ -2296,7 +2313,7 @@ async function send(retry=false,voiceTurn=null){
   if(acting.quietReply(profile,text))rules.push('落ち着いた自然な口調で、笑い声や笑いのト書きを挟まない。喜びやお茶目さは言葉選びで表現する。引用や指定された台詞はそのまま保つ。');
  if(useWeb){
   rules.push('このアプリ（Strata Chat）はWeb検索と公開URLの読み取りに対応しています。検索はアプリ側が行い、取得時に資料が届きます。今回の資料がない場合は検索済みと主張せず、必要なら入力欄の下の「Web検索」をオンにするよう案内してください。過去の「検索機能はない」という説明は誤りです。');
-  const recent=current.messages.findLast(m=>m.web?.sources?.length);
+  const recent=history.findLast(m=>m.web?.sources?.length);
   if(recent)rules.push('直近のWeb取得記録は'+recent.web.provider+'、'+recent.web.time+'、'+recent.web.sources.length+'件です。過去の検索結果は再検証されていません。');
  }
   if(voiceTurn?.owner&&voiceTurn.style?.instruction)rules.push(voiceTurn.style.instruction);
@@ -2304,8 +2321,8 @@ async function send(retry=false,voiceTurn=null){
   else if(voiceTurn?.owner||history.some(m=>m.voicePersona))rules.push('ユーザーの名前は未設定です。名前や愛称を推測せず、名前・敬称・役名で呼びかけずに答えてください。');
  if(rules.some(Boolean))messages.unshift({role:'system',content:rules.filter(Boolean).join('\n')});
   current.messages.push(answer);started=true;render();
-  if(useWeb&&!query&&!messages.at(-1).images?.length&&asksAboutWeb(messages.at(-1).content)){
-   answer.model='Strata Chat';answer.content=describeWeb(current.messages);
+  if(useWeb&&!query&&!messages.at(-1).images?.length&&asksAboutWeb(history.at(-1).content)){
+   answer.model='Strata Chat';answer.content=describeWeb(history);
    completed=true;return answer;
   }
   const el=$('messages').lastElementChild,info=el.querySelector('.tools'),body=el.querySelector('.text'),think=el.querySelector('details');
