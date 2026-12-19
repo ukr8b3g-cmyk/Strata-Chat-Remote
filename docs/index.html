@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15人の声を聴き比べる | Strata Chat Remote</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top left,#183b39,transparent 55%),#10161d;color:#f3faf8;font:16px/1.6 system-ui,"Yu Gothic UI",sans-serif;min-height:100vh;color-scheme:dark}
+main{max-width:1020px;padding:32px 22px;margin:auto}
+nav,section,button{display:flex;align-items:center;gap:14px}
+nav{justify-content:space-between;color:#90e3cd;letter-spacing:.04em}
+a{color:#a0e7d5;text-underline-offset:4px}
+h1{font-size:clamp(23px,4vw,36px);margin:26px 0 4px}
+p,small,footer{color:#becbd3;font-size:14px;margin:0}
+section{margin:22px 0 16px;background:#203736;border:1px solid #37524e;border-radius:18px;padding:14px;flex-wrap:wrap}
+audio{flex:1;min-width:210px;height:42px;width:100%}
+#status{font-weight:bold}
+#voices{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+button{cursor:pointer;text-align:left;color:inherit;background:#1c242e;border:1px solid #32404a;border-radius:14px;padding:13px;font:inherit;line-height:1.4}
+button:hover,button[aria-pressed=true]{background:#203d3a;border-color:#80dfc4}
+button:focus-visible{outline:3px solid #ffdfa3}
+i{display:grid;place-items:center;width:38px;height:38px;background:#2d4646;color:#94efd4;font:15px system-ui;border-radius:50%;flex:none}
+[aria-pressed=true] i,#all{background:#8de6cc;color:#102922}
+#all{font-weight:bold;padding:10px 16px}
+small{display:block;font-size:13px;margin-top:3px}
+footer{margin-top:24px;border-top:1px solid #33404a;padding-top:16px;line-height:2}
+@media(max-width:850px){#voices{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:610px){main{padding:18px 14px}#voices{grid-template-columns:1fr;gap:7px}button{padding:10px}nav{font-size:13px}audio{flex-basis:100%}section{gap:10px;padding:10px}#status{font-size:13px}#all{padding:9px;font-size:14px}}
+</style>
+<main>
+<nav><strong>Strata Chat Remote</strong><a href="https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote#readme">GitHub に戻る ↗</a></nav>
+<h1>15人の声を聴き比べる</h1>
+<p>名前を押すと、3〜5秒のサンプルが流れます。再生中でも別の声に切り替えられます。</p>
+<section><button id="all">▶ まとめて聴く</button><span id="status" role="status"></span><audio controls preload="none" aria-label="試聴プレーヤー"></audio></section>
+<div id="voices"></div>
+<footer>Strata Chat の「チャット設定」→「声と話し方」で同じ名前を選べます。<br>
+Irodori-TTS による合成音声 · CPU・バランス / 声の固定優先 / 1.0倍　<a href="https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/blob/main/THIRD_PARTY.md">音声の利用について</a></footer>
+</main>
+<script>
+const tracks=[['','15人・1分02秒','all',''],...[["0:00", "ミュー", "miu", "穏やかで少しお茶目"], ["0:03", "ユイ", "yui", "透明感があり、少しお茶目"], ["0:08", "ヒナ", "little", "明るく元気"], ["0:12", "ミレイ", "maid", "清楚で丁寧"], ["0:15", "スズ", "nanoda", "無邪気でかわいい"], ["0:20", "カエデ", "kind", "優しく穏やか"], ["0:25", "アカリ", "osaka", "大阪弁"], ["0:29", "コハル", "hakata", "博多弁"], ["0:33", "レイ", "ai", "知的で明瞭"], ["0:36", "レン", "butler", "爽やかな男性"], ["0:40", "シュウ", "gent", "渋い低音"], ["0:44", "リン", "rin", "元気なアル口調"], ["0:48", "エマ", "emma", "英語なまり"], ["0:52", "ケイ", "kei", "英語なまり"], ["0:58", "ノブナガ", "nobunaga", "戦国武将"]]];
+const audio=document.querySelector('audio'),statusLine=document.querySelector('#status');
+const buttons=tracks.map(([,name,id,detail],i)=>{
+ const b=i?document.createElement('button'):document.querySelector('#all');
+ if(i){
+  b.innerHTML='<i aria-hidden="true">▶</i><span><b>'+name+'</b><small>'+detail+'</small></span>';
+  document.querySelector('#voices').append(b);
+ }
+ b.onclick=()=>{
+  if(current!==i)select(i);
+  else if(!audio.paused){audio.pause();return}
+  audio.play().catch(e=>{if(e.name!=='AbortError'&&current===i)failure()});
+ };
+ return b;
+});
+let current;
+function select(i){
+ current=i;
+ audio.src='voice-samples/'+tracks[i][2]+'.mp3';
+ show();
+}
+function show(){
+ const playing=!audio.paused&&!audio.ended;
+ statusLine.textContent=tracks[current][1];
+ buttons.forEach((b,i)=>{
+  const active=playing&&current===i;
+  b.setAttribute('aria-pressed',String(active));
+  if(i)b.firstElementChild.textContent=active?'Ⅱ':'▶';
+  else b.textContent=active?'Ⅱ 一時停止':'▶ まとめて聴く';
+ });
+}
+function failure(){statusLine.textContent='再生できません。再読み込みしてください。'}
+for(const event of ['play','pause','ended'])audio.addEventListener(event,show);
+audio.addEventListener('error',failure);
+select(Math.max(0,tracks.findIndex(t=>t[2]===location.hash.slice(1))));
+</script>
+</html>
