@@ -3,7 +3,7 @@ import zipfile,hashlib
 voice_files={Path('voices',name+'.wav') for name in 'little maid nanoda kind osaka hakata ai butler gent rin emma kei nobunaga yui'.split()}
 def make(name,paths):
     with zipfile.ZipFile('build/'+name+'.zip','w',zipfile.ZIP_DEFLATED) as z:
-        z.writestr("remote-package.txt","Strata Chat Remote 0.2.5\n")
+        z.writestr("remote-package.txt","Strata Chat Remote 0.2.6\n")
         for p in sorted(set(paths)):
             if not p.is_file() or "__pycache__" in p.parts:continue
             if p.parts[0]=="wheels" and not p.name.startswith(("argbind-0.3.9-","randomname-0.2.1-")):continue

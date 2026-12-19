@@ -240,7 +240,10 @@ def verify(args):
             if name != "strata":
                 c.execute("INSERT OR REPLACE INTO lm_endpoints(name,host,port,secret) VALUES(?,?,?,?)",
                           (name, data["host"], data["port"], protect(key) if key else ""))
+            previous = c.execute("SELECT name FROM connection_choice WHERE id=1").fetchone()[0]
             c.execute("UPDATE connection_choice SET name=? WHERE id=1", (name,))
+            if previous == "lm-local" and name != previous:
+                data["leftLocal"] = True
         data["profiles"] = profiles()
     return dict(data, endpoint=name)
 
@@ -365,6 +368,45 @@ def peer_strata():
         raise
 
 
+def unload_lm(name, args, host, port, key, iid, mid):
+    if lm_verify(name,args)[0]["instances"].get(iid)!=mid:
+        raise ValueError("LM Studio の読み込み状態が変わりました。一覧を更新してください。")
+    if lm_post(host,port,key,"unload",{"instance_id":iid})!=iid:
+        raise ValueError("解放されたモデルを確認できません。")
+    wait_model(lambda: iid not in lm_verify(name,args)[0]["instances"])
+    managed.discard((name,host,port,iid))
+
+
+def release_previous_local(args):
+    # The new connection has already been verified and saved. Only inspect the
+    # old loopback profile, never the new server's credentials or models.
+    name, target = "lm-local", args.get("model")
+    host, port, _ = endpoint(name)
+    if (args.get("exclusive") is not True or args.get("endpoint")!=name or
+            args.get("to") not in ("strata","lm-lan") or active_endpoint()!=args["to"] or
+            host!="127.0.0.1" or (args.get("host"),args.get("port"))!=(host,port) or not target):
+        raise ValueError("接続先またはモデルが変わりました。")
+    local = {"host":host,"port":port}
+    result = peer_models(lambda: lm_verify(name,local))
+    if result is None:
+        return {"done":True}
+    info, key = result
+    ids = [iid for iid,mid in info["instances"].items() if mid==target]
+    if not ids:
+        return {"done":True}
+    if len(ids)!=1:
+        raise ValueError("同じモデルが複数あります。LM Studio で対象を選んで解放してください。")
+    iid = ids[0]
+    release = [[name,target,iid]]
+    if args.get("approved") is not None:
+        if args["approved"]!=release:
+            raise ValueError("LM Studio の読み込み状態が変わりました。")
+    elif (name,host,port,iid) not in managed:
+        return {"confirm":release}
+    unload_lm(name,local,host,port,key,iid,target)
+    return {"done":True,"released":True}
+
+
 def manage_models(args):
     # Serialize picker actions and pre-send preparation. A test/refresh never changes residency.
     if not model_lock.acquire(False):
@@ -374,6 +416,8 @@ def manage_models(args):
             if active or media.speech_lock.locked():
                 raise ValueError("処理が終わってから切り替えてください。")
         name, action = args["endpoint"], args["action"]
+        if action=="leave-local":
+            return release_previous_local(args)
         source = args.get("from", name)
         switching = source != name and action == "prepare"
         lm = name != "strata"
@@ -477,13 +521,9 @@ def manage_models(args):
                     state=strata_control()
                     return not state["live"] and not state["busy"]
                 wait_model(idle)
+                managed.discard((n,host,strata_port,iid))
             else:
-                if lm_verify(n,lm_args)[0]["instances"].get(iid)!=mid:
-                    raise ValueError("LM Studio の読み込み状態が変わりました。一覧を更新してください。")
-                if lm_post(host,port,key,"unload",{"instance_id":iid})!=iid:
-                    raise ValueError("解放されたモデルを確認できません。")
-                wait_model(lambda: iid not in lm_verify(n,lm_args)[0]["instances"])
-            managed.discard((n,host,strata_port if n=="strata" else port,iid))
+                unload_lm(n,lm_args,host,port,key,iid,mid)
         if not lm and result is not None and lm_verify(lm_name,{})[0]["instances"]:
             raise ValueError("LM Studio に使用中のモデルがあります。")
         if lm and (action=="load" or (action=="prepare" and (switching or args.get("loadNow") is True or args.get("options")) and target not in info["live"])):

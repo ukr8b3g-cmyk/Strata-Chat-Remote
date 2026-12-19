@@ -62,6 +62,57 @@ class ModelControl(unittest.TestCase):
                 app.manage_models(self.args)
         self.post.assert_not_called()
 
+    def test_leave_local_releases_only_selected_instance(self):
+        args = dict(endpoint="lm-local",host="127.0.0.1",port=1234,action="leave-local",
+                    to="lm-lan",model="old",exclusive=True)
+        info = dict(self.info,instances={"one":"old","two":"other"})
+        self.lm.return_value = (info,"local-key")
+        check = app.manage_models(args)["confirm"]
+        self.assertEqual(check,[["lm-local","old","one"]])
+        self.post.assert_not_called()
+        self.lm.side_effect = [(info,"local-key"),(info,"local-key"),
+                               (dict(self.info,instances={"two":"other"}),"local-key")]
+        self.post.return_value = "one"
+        self.assertTrue(app.manage_models(dict(args,approved=check))["released"])
+        self.post.assert_called_once_with("127.0.0.1",1234,"local-key","unload",{"instance_id":"one"})
+        self.strata.assert_not_called()
+
+    def test_leave_local_managed_nonstandard_port(self):
+        with app.db() as c:
+            c.execute("INSERT INTO lm_endpoints VALUES('lm-local','127.0.0.1',5678,'')")
+        self.active.return_value = "strata"
+        args = dict(endpoint="lm-local",host="127.0.0.1",port=5678,action="leave-local",
+                    to="strata",model="old",exclusive=True)
+        app.managed.add(("lm-local","127.0.0.1",5678,"one"))
+        loaded = (dict(self.info,instances={"one":"old"}),"")
+        self.lm.side_effect = [loaded,loaded,(self.info,"")]
+        self.post.return_value = "one"
+        self.assertTrue(app.manage_models(args)["released"])
+        self.post.assert_called_once_with("127.0.0.1",5678,"","unload",{"instance_id":"one"})
+        self.assertFalse(app.managed)
+        self.strata.assert_not_called()
+
+    def test_leave_local_guards_and_stale_instances(self):
+        args = dict(endpoint="lm-local",host="127.0.0.1",port=1234,action="leave-local",
+                    to="lm-lan",model="old",exclusive=True)
+        for invalid in [dict(to="strata"),dict(endpoint="lm-lan"),dict(port=5678),
+                        dict(host="192.168.1.20"),dict(exclusive=False),dict(model="")]:
+            with self.assertRaises(ValueError):
+                app.manage_models(dict(args,**invalid))
+        self.lm.assert_not_called()
+        self.assertTrue(app.manage_models(args)["done"])
+        self.lm.return_value=(dict(self.info,instances={"one":"old","two":"old"}),"")
+        with self.assertRaisesRegex(ValueError,"複数"):
+            app.manage_models(args)
+        self.lm.return_value=(dict(self.info,instances={"new-id":"old"}),"")
+        with self.assertRaisesRegex(ValueError,"変わり"):
+            app.manage_models(dict(args,approved=[["lm-local","old","one"]]))
+        refused = ValueError("offline")
+        refused.__cause__ = ConnectionRefusedError()
+        self.lm.side_effect=refused
+        self.assertTrue(app.manage_models(args)["done"])
+        self.post.assert_not_called()
+
     def test_no_cross_machine_unload(self):
         self.active.return_value="lm-local"
         self.assertTrue(app.manage_models(dict(self.args,endpoint="lm-local"))["done"])

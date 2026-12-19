@@ -336,7 +336,10 @@ function sameServer(name,host){
 }
 async function saveConnection(args){
  const name=args.endpoint;
- if(opts.exclusive&&config.paired&&name!==config.endpoint&&(name==='strata'||config.endpoint==='strata')){
+ const leaving=opts.exclusive&&config.endpoint==='lm-local'&&name!==config.endpoint;
+ const previous=leaving?$('model').value:'';
+ let prepared=false;
+ if(sameServer(name,args.host||config.profiles[name].host)){
   const preview=await api('verify',{...args,save:false});
   const {host,port}=preview;
   if(sameServer(name,host)&&(name!=='strata'||preview.paired)){
@@ -344,9 +347,20 @@ async function saveConnection(args){
    const options=name!=='strata'?(JSON.parse(localStorage.getItem(lmConfigKey(model,name,port,host))||'null')||lmDefaults):{};
    await modelAction('prepare',model,{from:config.endpoint,endpoint:name,host,port,key:args.key,options});
    args.model=model;
+   prepared=true;
   }
  }
- return api('verify',{...args,save:true});
+ const data=await api('verify',{...args,save:true});
+ if(previous&&data.leftLocal&&!prepared){
+  try{
+   const result=await modelAction('leave-local',previous,{to:name});
+   if(result.released)data.releaseNotice='このPCの LM Studio から '+modelName(previous)+' を解放しました。';
+  }catch(e){
+   data.releaseNotice=e.cancelled?'接続先を切り替えました。このPCのモデルは残しました。':
+    '接続先を切り替えました。このPCのモデルの解放を確認できません。'+message(e);
+  }
+ }
+ return data;
 }
 function residents(data){
  $('residents').replaceChildren();
@@ -471,7 +485,7 @@ function activateConnection(data){
  if(endpoint==='strata')config.paired=data.paired;
  setModels(data);
  if(data.model)localStorage.setItem(modelKey(),data.model);
- status('接続済み',true);notice();
+ status('接続済み',true);notice(data.releaseNotice);
 }
 async function changeServer(endpoint){
  if(changingServer||job||mediaBusy||switching)return;
@@ -962,7 +976,7 @@ async function verify(save){
   const r=await (save?saveConnection(args):api('verify',args));
   if(save){
    activateConnection(r);
-   $('network').close();notice();$('prompt').focus();
+   $('network').close();$('prompt').focus();
   }else result.textContent=endpointLabels[endpoint]+' に接続できました。モデル '+r.models.length+'件。「確認して保存」で切り替えます。';
  }catch(e){result.className='warn';result.textContent=message(e)}
  finally{for(const b of $('network').querySelectorAll('button,input,select'))b.disabled=false;remoteHint()}

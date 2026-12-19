@@ -62,13 +62,14 @@ class Endpoints(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'401'):
                     check('lm-lan','invalid')
                 self.assertEqual(app.active_endpoint(),'lm-local')
-                check('lm-lan','mock-second')
-                check('lm-local')
+                self.assertNotIn('leftLocal',check('lm-lan','mock-second',save=False))
+                self.assertTrue(check('lm-lan','mock-second')['leftLocal'])
+                self.assertNotIn('leftLocal',check('lm-local'))
                 check('strata')
                 app.dispatch('/forget',{'endpoint':'lm-local'})
                 check('lm-local')
                 check('lm-lan')
-                self.assertEqual(srv.received,['Bearer mock-strata',None,'Bearer mock-first','Bearer invalid',
+                self.assertEqual(srv.received,['Bearer mock-strata',None,'Bearer mock-first','Bearer invalid','Bearer mock-second',
                                                 'Bearer mock-second','Bearer mock-first','Bearer mock-strata',None,'Bearer mock-second'])
                 app.verify(dict(endpoint='lm-lan',host='192.168.1.21',port=srv.server_port))
                 self.assertIsNone(srv.received[-1])

@@ -29,6 +29,27 @@ let browser;
  await p.reload();await has('接続済み');
  if(process.env.TEST_HAAS15){await require('./haas_ui.cjs')(p,click,saveSettings,has);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_SETTINGS_PAGES){await require('./settings_pages.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_RELOAD){
+  const failed=[],loads={};
+  p.on('requestfailed',r=>{if(r.resourceType()==='script')failed.push([r.url(),r.failure()])});
+  p.on('response',r=>{if(r.request().resourceType()==='script'){
+   const key=new URL(r.url()).pathname;
+   if(!r.ok())failed.push([key,r.status()]);
+   loads[key]=(loads[key]||0)+1;
+  }});
+  for(let i=0;i<Number(process.env.TEST_RELOAD);i++){
+   if(i%2===0){
+    await click('#chooseModel');await click('#modelSettings');await has('配信中のモデルは1件');
+    await click('#picker .primary');
+   }
+   await p.reload();
+   assert.deepEqual(failed,[]);assert.deepEqual(errors,[]);
+   await has('接続済み');
+   assert.equal(await p.evaluate(()=>typeof saveConnection),'function');
+  }
+  assert.equal(loads['/app.js'],Number(process.env.TEST_RELOAD));
+  console.log('PASS reload',loads);return;
+ }
  if(process.env.TEST_MODEL_UI){await require('./model_ui.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_HAAS15){await require('./haas_ui.cjs')(p,click,saveSettings,has);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_HEADER){

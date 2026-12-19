@@ -78,6 +78,20 @@ module.exports=async(p,click,save)=>{
  await select(q2);assert.equal(actions.length,1);
  await select(q2);assert.equal(actions.length,1);
  await select(sample);
+ if(process.env.UPDATE_MODEL_DOCS){
+  await p.setViewportSize({width:1280,height:900});
+  await settings();
+  const shot=tag=>p.locator('#settings').screenshot({path:'docs/images/'+tag+'.png',animations:'disabled'});
+  await p.mouse.move(2,2);
+  await shot('model-defaults');
+  await goSettings('voice');await p.fill('#prefQuery','アンロード');
+  await p.waitForSelector('#prefResults button');
+  assert.match(await p.innerText('#prefResults'),/接続先・モデルの切り替え時に自動解放/);
+  await shot('settings-search');
+  await click('#prefResults button');assert.ok(await p.isVisible('#exclusive'));
+  await click('#settings [data-close]');
+  await p.setViewportSize({width:1280,height:800});
+ }
  const originalSize=p.viewportSize();
  const label=await p.textContent('#modelLabel');
  await click('#avatarToggle');
@@ -226,6 +240,41 @@ module.exports=async(p,click,save)=>{
  sequence.length=0;await pick(0);
  assert.deepEqual(sequence,[['save','strata']]);
  assert.equal(loaded,'lm-lan');
+ // Departing from this PC must not require pairing or unload anything on the LAN.
+ await p.unroute('**/verify');await p.unroute('**/model-action');
+ let failNext=false,releaseError=false;
+ await p.route('**/verify',r=>{
+  const a=r.request().postDataJSON(),name=a.endpoint;
+  sequence.push([a.save?'save':'preview',name]);
+  if(failNext)return r.fulfill({json:{error:'offline'}});
+  const leftLocal=loaded==='lm-local'&&name!==loaded;
+  if(a.save)loaded=name;
+  return r.fulfill({json:{endpoint:name,profiles:servers,...servers[name],paired:false,leftLocal,
+   models:[q4],model:q4,live:[q4],instances:{only:q4},contexts:{}}});
+ });
+ await p.route('**/model-action',r=>{
+  const a=r.request().postDataJSON();
+  sequence.push([a.action,a.endpoint,a.host,a.model,a.to]);
+  return r.fulfill({json:releaseError?{error:'local busy'}:{done:true,released:true}});
+ });
+ await pick(1);sequence.length=0;
+ await pick(2);assert.deepEqual(sequence,[['save','lm-lan']]);
+ await pick(1);await settings();await p.check('#exclusive');await save();
+ sequence.length=0;failNext=true;await pick(2);failNext=false;
+ assert.deepEqual(sequence,[['save','lm-lan']]);
+ assert.equal(await p.evaluate(()=>config.endpoint),'lm-local');
+ sequence.length=0;await pick(2);
+ assert.deepEqual(sequence,[['save','lm-lan'],['leave-local','lm-local','127.0.0.1',q4,'lm-lan']]);
+ assert.match(await p.innerText('#notice'),/解放しました/);
+ await pick(1);sequence.length=0;releaseError=true;
+ await click('#connection');await click('#editConnection');await p.selectOption('#endpoint','strata');
+ await click('#check');await p.waitForFunction(()=>!$('saveKey').disabled);
+ assert.deepEqual(sequence,[['preview','strata']]);
+ await click('#saveKey');await p.waitForFunction(()=>!$('network').open);
+ assert.deepEqual(sequence.slice(1),[['save','strata'],['leave-local','lm-local','127.0.0.1',q4,'strata']]);
+ assert.equal(await p.evaluate(()=>config.endpoint),'strata');
+ assert.match(await p.innerText('#notice'),/local busy/);
+ console.log('PASS local exit on header and settings switches, failed login, release error and disabled mode');
  console.log('PASS header switch in both directions, preview before release, disabled mode');
  console.log('PASS 15 model IDs, LM auto/manual/default request fields, per-model restore, load settings, cancellation, unload and narrow layout');
 };
