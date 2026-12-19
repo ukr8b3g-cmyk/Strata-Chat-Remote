@@ -20,7 +20,39 @@ class RecognitionError(ValueError):
     pass
 
 
+def _mic_pcm(data):
+    # Only the exact PCM16 mono WAV layout produced by voice_talk.wav.
+    # Leave arbitrary RIFF chunks, compressed attachments and WebM to FFmpeg.
+    if (not 44 < len(data) <= 44 + 20 * 2 * 96000 or len(data) % 2 or
+            data[:4] != b'RIFF' or data[8:24] != b'WAVEfmt \x10\0\0\0\x01\0\x01\0' or
+            data[32:40] != b'\x02\0\x10\0data' or
+            int.from_bytes(data[4:8], 'little') != len(data)-8 or
+            int.from_bytes(data[40:44], 'little') != len(data)-44):
+        return None
+    rate = int.from_bytes(data[24:28], 'little')
+    if (rate not in (16000, 44100, 48000, 96000) or len(data) > 44 + 40*rate or
+            int.from_bytes(data[28:32], 'little') != 2*rate):
+        return None
+    import numpy as np
+    import av
+    pcm = np.frombuffer(data, dtype='<i2', offset=44)
+    if rate == 16000:
+        return pcm.astype('float32') * (1 / 32768)
+    frame = av.AudioFrame.from_ndarray(pcm.reshape(1,-1), format='s16', layout='mono')
+    frame.sample_rate = rate
+    resampler = av.AudioResampler(format='fltp', layout='mono', rate=16000)
+    frames = resampler.resample(frame) + resampler.resample(None)
+    return np.concatenate([x.to_ndarray().reshape(-1) for x in frames]) if frames else None
+
+
 def decode_audio(data):
+    samples = _mic_pcm(data)
+    if samples is not None:
+        return samples if max(samples.max(), -samples.min()) >= 0.0001 else None
+    return _decode_container(data)
+
+
+def _decode_container(data):
     import av
     import numpy as np
     # Edge records WebM/Opus. Decode in memory and flush the resampler at EOF.
@@ -53,7 +85,7 @@ def haas_transcribe(data):
 
 
 
-# Drop CPU model tensors between sessions. The lock also protects in-flight recognition.
+# Drop inactive model tensors between sessions. The lock also protects in-flight recognition.
 speech_idle = None
 
 
@@ -74,19 +106,55 @@ def _release_recognizer(force=False):
         model = haas_model = speech_idle = None
 
 
+def _prepare_asr(engine):
+    if components.busy():
+        raise RecognitionError('音声機能をセットアップ中です。')
+    if components.asr_pack(engine) not in components.ASR or not components.ready(engine):
+        raise RecognitionError('「音声機能と診断」で選択中の音声認識を追加してください。')
+    packages = str(components.engine(engine)/'packages')
+    if packages not in sys.path:
+        sys.path.insert(0, packages)
+
+
+def _schedule_release():
+    global speech_idle
+    if speech_idle:
+        speech_idle.cancel()
+    speech_idle = threading.Timer(60, _release_recognizer)
+    speech_idle.daemon = True
+    speech_idle.start()
+
+
+def warm_asr(engine):
+    """Refresh a time-limited lease. Never displace a different active engine."""
+    global gguf_model
+    if not isinstance(engine, str) or engine not in haas_gguf.MODELS:
+        return False
+    if not speech_lock.acquire(blocking=False):
+        return False
+    try:
+        if model is not None or haas_model is not None or (gguf_model and gguf_model.engine != engine):
+            return False
+        _prepare_asr(engine)
+        if gguf_model is None:
+            import av, numpy
+            gguf_model = haas_gguf.Recognizer(engine)
+        _schedule_release()
+        return True
+    except (ImportError, OSError, RuntimeError, ValueError, haas_gguf.GPUError):
+        # Warmup is optional. The first real request retries with normal error reporting.
+        return False
+    finally:
+        speech_lock.release()
+
+
 def transcribe(data, engine=haas_gguf.DEFAULT, mode="verbatim", keywords="", turn=None):
     global speech_idle, model, haas_model, gguf_model
     with speech_lock:
         if speech_idle:
             speech_idle.cancel()
         try:
-            if components.busy():
-                raise RecognitionError('音声機能をセットアップ中です。')
-            if components.asr_pack(engine) not in components.ASR or not components.ready(engine):
-                raise RecognitionError('「音声機能と診断」で選択中の音声認識を追加してください。')
-            packages = str(components.engine(engine)/'packages')
-            if packages not in sys.path:
-                sys.path.insert(0, packages)
+            _prepare_asr(engine)
             if gguf_model is not None and gguf_model.engine != engine:
                 close_gguf()
             if engine in haas_gguf.MODELS:
@@ -102,9 +170,9 @@ def transcribe(data, engine=haas_gguf.DEFAULT, mode="verbatim", keywords="", tur
                 for part in haas_gguf.chunks(samples):
                     text = gguf_model.run(part, mode, keywords)
                     texts.append(text)
-                    # Clean-up can hide the hesitation that signals an unfinished turn.
-                    if turn is not None and mode == "intended":
-                        turn["tail"] = gguf_model.run(part, "verbatim", keywords)[-80:]
+                # Only the final chunk can supply the hesitation at the end of the turn.
+                if turn is not None and mode == "intended":
+                    turn["tail"] = gguf_model.run(part, "verbatim", keywords)[-80:]
                 return "".join(texts)
             if engine == "haas":
                 model = None
@@ -120,9 +188,7 @@ def transcribe(data, engine=haas_gguf.DEFAULT, mode="verbatim", keywords="", tur
             close_gguf()
             raise haas_gguf.GPUError("GPU認識を開始または続行できません。Vulkan対応ドライバーと空きVRAMを確認するか、チャット設定の音声認識でQ8_0（CPU）に切り替えてください。") from error
         finally:
-            speech_idle = threading.Timer(60, _release_recognizer)
-            speech_idle.daemon = True
-            speech_idle.start()
+            _schedule_release()
 
 
 def _recognize(data, engine):

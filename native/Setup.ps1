@@ -1,10 +1,12 @@
 ﻿[CmdletBinding()]
-param([switch]$InstallRuntime,[switch]$RuntimeOnly)
+param([switch]$InstallRuntime,[switch]$RuntimeOnly,[switch]$HaasRuntime)
+# Strata Chat also checks the OpenMP runtime for standalone Haas recognition.
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 if(![Environment]::Is64BitProcess){throw 'Windows x64 の PowerShell で実行してください。'}
 function Test-NativeRuntime {
+    if($HaasRuntime -and !(Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) 'vcomp140.dll'))){return $false}
     foreach($dll in 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll'){
         if(!(Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) $dll))){return $false}
     }
@@ -23,5 +25,6 @@ if(!(Test-NativeRuntime)){
         if($p.ExitCode -notin 0,3010,1638 -or !(Test-NativeRuntime)){throw "VC++ のセットアップに失敗しました。終了コード $($p.ExitCode)"}
     } finally {if(Test-Path -LiteralPath $vc){Remove-Item -LiteralPath $vc}}
 }
+if($HaasRuntime){exit 0}
 & (Join-Path $PSScriptRoot 'irodori-cpu.exe') --version
 if($LASTEXITCODE){throw "エンジンを起動できません。Visual C++ x64 を修復してください。"}

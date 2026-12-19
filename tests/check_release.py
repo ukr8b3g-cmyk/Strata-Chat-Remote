@@ -64,6 +64,9 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             for link in re.findall(r'\]\(([^)]+)\)',z.read(doc).decode()):
                 if link.startswith('#'):
                     assert link[1:] in re.findall(r'^#+ (.+)$',z.read(doc).decode().replace('\r',''),re.M),link
+                elif '#' in link and not link.startswith('https://'):
+                    target,anchor=link.split('#',1)
+                    assert target in paths and anchor in re.findall(r'^#+ (.+)$',z.read(target).decode().replace('\r',''),re.M),link
                 else:
                     assert link.startswith('https://') or link in paths,link
         if archive=='main':

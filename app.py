@@ -734,6 +734,14 @@ def dispatch(route, args):
         return voice_bank.handle(route,args)
     if route == "/resources":
         return resources()
+    if route == "/asr-warm":
+        engine = args.get("engine")
+        if engine == media.haas_gguf.GPU and media.gguf_model is None:
+            # Keep spare VRAM above the measured ~800 MiB peak. Manual ASR is unaffected.
+            free = resources().get("free")
+            if free is not None and free < 1200:
+                return {"ready": False}
+        return {"ready": media.warm_asr(engine)}
     if route == "/conversation":
         local_tts.conversation(args.get("active") is True)
         return {}

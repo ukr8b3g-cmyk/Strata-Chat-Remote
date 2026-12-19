@@ -66,6 +66,20 @@ class Downloads(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Visual C'):
                 c.install_packages('whisper',self.root)
 
+    def test_haas_runtime_only(self):
+        system=self.root/'System32'
+        system.mkdir()
+        with patch.dict(c.os.environ, SystemRoot=str(self.root)), patch.object(c.subprocess,'run') as run:
+            for dll in ['msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll']:
+                (system/dll).touch()
+            self.assertTrue(c.native_runtime())
+            self.assertFalse(c.native_runtime(haas=True))
+            c.ensure_native_runtime(haas=True)
+            self.assertIn('-HaasRuntime',run.call_args.args[0])
+            (system/'vcomp140.dll').touch()
+            c.ensure_native_runtime(haas=True)
+            run.assert_called_once()
+
     def test_haas15_packs(self):
         import haas_gguf as h
         q8,q4='haas15_q8','haas15_q4'
@@ -89,8 +103,9 @@ class Downloads(unittest.TestCase):
                 path.parent.mkdir(parents=True,exist_ok=True)
                 path.write_bytes(b'abc123')
             rows={k:[dict(self.row,file=k+'.gguf')] for k in (q8,q4)}
-            with patch.dict(c.MANIFEST,rows),patch.object(c,'install_packages') as lib,patch.object(c,'download',side_effect=fake_transfer),patch.object(c,'check_avx2'):
+            with patch.dict(c.MANIFEST,rows),patch.object(c,'install_packages') as lib,patch.object(c,'download',side_effect=fake_transfer),patch.object(c,'check_avx2'),patch.object(c,'ensure_native_runtime') as runtime:
                 step([q4])
+                runtime.assert_called_once_with(haas=True)
                 self.assertTrue(c.ready(q4))
                 self.assertFalse(c.ready(h.GPU))
                 step([q8])

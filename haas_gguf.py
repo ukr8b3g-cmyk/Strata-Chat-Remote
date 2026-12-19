@@ -1,6 +1,7 @@
 """Local speech.cpp adapter. The caller holds media.speech_lock across model use."""
 import ctypes as c
 import components
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent / "haas15"
@@ -57,6 +58,12 @@ def chunks(samples):
     yield samples
 
 
+def cpu_threads():
+    # Respect process limits. Leave headroom for the UI and concurrent synthesis.
+    logical = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    return min(logical, 12, max(8, logical // 2))
+
+
 class Recognizer:
     def __init__(self, engine):
         self.engine = engine
@@ -70,7 +77,9 @@ class Recognizer:
         self.check(lib.speech_load_params_new(c.byref(params)))
         try:
             self.check(lib.speech_load_params_set_device(params, b'gpu' if engine == GPU else b'cpu'))
-            self.check(lib.speech_load_params_set_threads(params, 8))
+            # Vulkan runs the encoder on the GPU. More CPU workers slow its small decode steps.
+            threads = 2 if engine == GPU else cpu_threads()
+            self.check(lib.speech_load_params_set_threads(params, threads))
             self.check(lib.speech_model_load(str(path).encode(), params, c.byref(self.model)))
         finally:
             lib.speech_load_params_free(params)

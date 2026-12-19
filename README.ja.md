@@ -1,3 +1,5 @@
 # Strata Chat Remote
 
 [日本語のインストール手順と使い方を開く](README.md)
+
+Haas v1.5 の標準は Q4_K（CPU）です。[音声認識の先読みと会話のタイミング](README.md#会話の待ち時間を短くする) もご覧ください。

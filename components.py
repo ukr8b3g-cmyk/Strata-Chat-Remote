@@ -48,7 +48,7 @@ def ready(k):
         all((models()/group/r['file']).is_file() and (models()/group/r['file']).stat().st_size==r['size']
             for group in PACKS[k] for r in MANIFEST[group]))
 def report():
-    return dict(**STATE,nativeRuntime=native_runtime(),folder=str(models()),studio=str(shared() or ''),items={k:dict(ready=ready(k),shared=is_shared(k),
+    return dict(**STATE,nativeRuntime=native_runtime(),haasRuntime=native_runtime(haas=True),folder=str(models()),studio=str(shared() or ''),items={k:dict(ready=ready(k),shared=is_shared(k),
         mb=round(sum(r['size'] for group in PACKS[k] for r in MANIFEST[group])/1000000)) for k in PACKS})
 def digest(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -106,22 +106,27 @@ def _transfer(row,path):
         raise ValueError('ファイルを検証できません。修復をお試しください。')
     part.replace(path)
 
-def native_runtime():
+def native_runtime(haas=False):
     system=Path(os.environ['SystemRoot'])/'System32'
-    return all((system/dll).is_file() for dll in ('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'))
+    required=('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')
+    if haas:required+=('vcomp140.dll',)
+    return all((system/dll).is_file() for dll in required)
+
+def ensure_native_runtime(haas=False):
+    if not native_runtime(haas=haas):
+        STATE['message']='Microsoft Visual C++ x64 を準備中です。Windows の確認画面に従ってください。'
+        ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+        try:
+            subprocess.run([str(ps),'-NoProfile','-ExecutionPolicy','Bypass','-File',str(NATIVE/'Setup.ps1'),
+                            '-RuntimeOnly','-InstallRuntime']+(['-HaasRuntime'] if haas else []),check=True,timeout=900,**FLAGS)
+        except (OSError,subprocess.SubprocessError):
+            raise ValueError('Visual C++ x64 を追加できません。README の Microsoft 配布ページから導入してください。') from None
 
 def install_cpu(dest):
     exe=NATIVE/'irodori-cpu.exe'
     if not exe.is_file():
         raise ValueError('Windows 音声エンジンがありません。Strata Chat を再インストールしてください。')
-    if not native_runtime():
-        STATE['message']='Microsoft Visual C++ x64 を準備中です。Windows の確認画面に従ってください。'
-        ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
-        try:
-            subprocess.run([str(ps),'-NoProfile','-ExecutionPolicy','Bypass','-File',str(NATIVE/'Setup.ps1'),
-                            '-RuntimeOnly','-InstallRuntime'],check=True,timeout=900,**FLAGS)
-        except (OSError,subprocess.SubprocessError):
-            raise ValueError('Visual C++ x64 を追加できません。README の Microsoft 配布ページから導入してください。') from None
+    ensure_native_runtime()
     try:
         subprocess.run([str(exe),'--version'],check=True,stdout=subprocess.DEVNULL,timeout=15,**FLAGS)
     except (OSError,subprocess.SubprocessError):
@@ -187,6 +192,7 @@ def work(keys,remove):
             elif dest not in prepared:
                 if name.startswith('haas15_'):
                     check_avx2()
+                    ensure_native_runtime(haas=True)
                     install_packages(name,dest)
                 elif not (dest/'installed-v1').exists() or not (dest/'packages').exists() or ready(name):
                     install_packages(name,dest)

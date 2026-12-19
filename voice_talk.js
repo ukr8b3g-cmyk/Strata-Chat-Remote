@@ -87,6 +87,15 @@
   fetch('/conversation',{method:'POST',headers:{'Content-Type':'application/json','X-Session':windowSession},
    body:JSON.stringify({active:enabled}),keepalive:true}).catch(()=>{});
  }
+ const cpuASR=engine=>engine==='haas15_q4'||engine==='haas15_q8';
+ function warmASR(s){
+  const engine=opts.voiceEngine;
+  if(s!==session||!s.stream||s.muted||!opts.holdVoice||s.warmingASR)return;
+  if(!cpuASR(engine)&&engine!=='haas15_q8_gpu')return;
+  if(s.warmEngine===engine&&performance.now()-s.lastASR<30000)return;
+  s.warmingASR=true;s.warmEngine=engine;s.lastASR=performance.now();
+  api('asr-warm',{engine}).catch(()=>{}).finally(()=>{s.warmingASR=false});
+ }
  function prepareVoice(){
   const s=session;
   if(!s?.stream||s.output||s.preparing)return;
@@ -118,6 +127,7 @@
  }
  function configure(){
   const s=session;if(!s)return;
+  warmASR(s);
   const listen=!s.muted&&(!s.recognizing||!s.manualCommit)&&(!s.output||opts.talkMode!=='wait');
   s.listening=listen;
   s.stream?.getAudioTracks().forEach(track=>track.enabled=listen);
@@ -137,11 +147,12 @@
   }
  }
  function clearFrames(s){
-  Object.assign(s,{before:[],beforeMs:0,voiced:0,quiet:0,recorded:0,frames:null});
+  cancelTrial(s);
+  Object.assign(s,{before:[],beforeMs:0,voiced:0,quiet:0,recorded:0,frames:null,tried:false,zeros:0});
  }
  function discard(s){
   clearTimeout(s.timer);s.timer=null;s.partial='';s.pieces=[];s.asr?.abort();s.asrMs=undefined;
-  s.epoch++;s.recognizing=false;s.asrFailed=false;clearFrames(s);$('talkDraft').textContent='';
+  s.epoch++;s.recognizing=false;clearFrames(s);$('talkDraft').textContent='';
  }
  function cut(s){
   if(s.output){s.output.cancelled=true;s.output.narration?.close()}
@@ -241,10 +252,10 @@
   if(s.output)show(s,'次の発言を予約しました','waiting');
   void respond(s);
  }
- function chunk(s,frames){
+ function chunk(s,frames,trial=null){
   const epoch=s.epoch;
   const promise=s.chain.then(async()=>{
-   if(session!==s||s.epoch!==epoch)return '';
+   if(session!==s||s.epoch!==epoch||trial?.cancelled)return '';
    s.asr=new AbortController();
    const start=performance.now();
    try{
@@ -253,24 +264,41 @@
     if(s.epoch===epoch)s.asrMs=(s.asrMs||0)+performance.now()-start;
     trace('文字起こし '+elapsed(start));return {text,tail:turn.tail};
    }catch(e){if(epoch===s.epoch&&!e.message.includes('声を検出できませんでした')){
-    s.asrFailed=e.message.startsWith('GPU認識')?e.message:'認識に失敗したため送信しませんでした';
+    return {error:e.message.startsWith('GPU認識')?e.message:'認識に失敗したため送信しませんでした'};
    }return ''}
   });
-  s.chain=promise;s.pieces.push(promise);
+  s.chain=promise;
+  if(trial)trial.promise=promise;else s.pieces.push(promise);
+ }
+ function cancelTrial(s){
+  if(s.trial)s.trial.cancelled=true;
+  s.trial=null;
+ }
+ function trialKey(){
+  return [opts.voiceEngine,opts.transcriptMode,opts.boostTerms,opts.voiceTerms,gap()];
+ }
+ function finishChunk(s){
+  const trial=s.trial;
+  if(trial&&trial.count===s.frames.length&&trialKey().every((x,i)=>x===trial.key[i])){
+   s.trial=null;s.pieces.push(trial.promise);
+  }else{
+   cancelTrial(s);chunk(s,s.frames);
+  }
  }
  async function finish(s,manual=false){
   if(s!==session||s.recognizing)return;
   if(!s.frames&&!s.pieces.length){submit(s);return}
   const epoch=s.epoch;
-  if(s.frames?.length&&!s.trailing)chunk(s,s.frames);
+  if(s.frames?.length&&!s.trailing)finishChunk(s);
   const pending=s.pieces;s.pieces=[];
   clearFrames(s);s.recognizing=true;s.manualCommit=manual;configure();show(s,'文字起こし中','waiting');
   const parts=(await Promise.all(pending)).filter(Boolean);
   const text=parts.map(p=>p.text).join('');
   if(session!==s||s.epoch!==epoch)return;
   s.recognizing=false;
-  if(s.asrFailed){
-   const reason=s.asrFailed;discard(s);resume(s);recover(s,reason);void respond(s);return;
+  const reason=parts.find(p=>p.error)?.error;
+  if(reason){
+   discard(s);resume(s);recover(s,reason);void respond(s);return;
   }
   if(/[\p{L}\p{N}]/u.test(text))s.partial+=text;
   // A new phrase may have started while the previous request was still decoding.
@@ -313,6 +341,21 @@
    show(s,'話しています','listening');return;
   }
   s.frames.push(samples);s.recorded+=ms;s.quiet=loud?0:s.quiet+ms;
+  // Short gaps: keep every frame until commit. If speech resumes, discard
+  // the speculative text and recognize the complete phrase including the pause.
+  // Predict only literal digital silence (e.g. after browser noise suppression).
+  // Any different PCM, even below the speech threshold, invalidates the prediction.
+  s.zeros=rms===0?(s.zeros||0)+ms:0;
+  if(s.trial&&(rms!==0||gap()!==s.trial.key[4]||samples.length!==s.trial.size))cancelTrial(s);
+  if(!s.trailing&&cpuASR(opts.voiceEngine)&&gap()===800&&s.zeros>=100&&
+     s.quiet>=500&&s.quiet<650&&s.recorded<19000&&!s.tried){
+   s.tried=true;
+   // Match the exact length finish() would see, including the last worklet block.
+   let blocks=0;
+   for(let q=s.quiet;q<gap();q+=ms)blocks++;
+   s.trial={key:trialKey(),size:samples.length,count:s.frames.length+blocks};
+   chunk(s,[...s.frames,new Float32Array(blocks*samples.length)],s.trial);
+  }
   // Overlap local transcription with the remaining pause. No chat request until the full gap.
   if(s.quiet>=750&&s.quiet-ms<750&&gap()>1000&&s.frames.length){
    chunk(s,s.frames);s.frames=[];s.recorded=0;s.trailing=true;
@@ -326,7 +369,7 @@
   if(loud&&button.dataset.phase==='waiting')show(s,'話しています','listening');
   // Bound audio buffers, but never treat a chunk boundary as a send command.
   if(s.recorded>=20000){
-   if(!s.trailing&&s.quiet<19500)chunk(s,s.frames);
+   if(!s.trailing&&s.quiet<19500)finishChunk(s);
    s.frames=[];s.recorded=0;
   }
  }
@@ -349,6 +392,7 @@
    if(s!==session){s.stream.getTracks().forEach(track=>track.stop());return;}
    s.stream.getAudioTracks().forEach(t=>t.enabled=false);
    s.stream.getAudioTracks().forEach(track=>track.addEventListener('ended',()=>onTrackEnd(s),{once:true}));
+   warmASR(s);
    if(opts.holdVoice)prepareVoice(); // Overlap model warmup with audio device setup.
    s.context=new AudioContext();
    await s.context.resume();
@@ -369,6 +413,7 @@
     checkBackground();if(s!==session)return;
     if(s.context.state==='suspended')s.context.resume().catch(()=>recover(s,'マイクの再開に失敗しました'));
     syncPet();
+    warmASR(s);
     if(s.output||s.frames&&s.quiet<1000)keep(s);
     if(s.stream.getAudioTracks().some(t=>t.readyState==='ended'))onTrackEnd(s);
    },3000);

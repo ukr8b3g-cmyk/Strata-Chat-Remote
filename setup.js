@@ -96,10 +96,11 @@ function selectAvailableASR(installed=[]){
  localStorage.setItem('prefs',JSON.stringify(opts));
 }
 const packNames={haas15_q8:'Haas v1.5 Q8_0（CPU / GPU 共用）',haas15_q4:'Haas v1.5 Q4_K（標準・CPU）',haas:'Haas v1.0（従来版）',whisper:'Whisper Base',cpu:'CPU・PDD4（バランス／高速）',pdd4:'GPU・PDD4',pdd2:'GPU・PDD2'};
-let poll, nativeRuntime;
+let poll, nativeRuntime, haasRuntime;
 function showPacks(data,init=false){
  clearTimeout(poll);
  nativeRuntime=data.nativeRuntime;
+ haasRuntime=data.haasRuntime;
  if(init){$('folderPath').value=data.folder;$('studioPath').value=data.studio}
  const selected=new Set(checkedPacks());
  $('packList').replaceChildren();
@@ -129,7 +130,8 @@ $('openPacks').onclick=$('settingsPacks').onclick=async()=>{
 $('saveFolder').onclick=()=>packs('components-config',{folder:$('folderPath').value,studio:$('studioPath').value},true);
 $('installPacks').onclick=()=>{
  const keys=checkedPacks();
- if(keys.includes('cpu')&&nativeRuntime===false&&!confirm(setupEnglish()?'Download and install Microsoft Visual C++ x64 for CPU speech?':'CPU 読み上げに必要な Visual C++ x64 を Microsoft から取得し、インストールしますか？'))return;
+ const needsVC=(keys.includes('cpu')&&nativeRuntime===false)||(keys.some(k=>k.startsWith('haas15_'))&&haasRuntime===false);
+ if(needsVC&&!confirm(setupEnglish()?'Download and install Microsoft Visual C++ x64 for the selected voice features?':'選択した音声機能に必要な Visual C++ x64 を Microsoft から取得し、インストールしますか？'))return;
  packs('components-install',{keys});
 };
 $('removePacks').onclick=()=>{
