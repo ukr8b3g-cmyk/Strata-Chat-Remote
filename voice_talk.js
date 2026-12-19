@@ -2,6 +2,32 @@
 ((windowSession)=>{
  const button=$('voiceTalk'),state=$('voiceTalkState'),label=button.querySelector('span');
  const lengthMenu=$('voiceLength');
+ const details=$('talkDetails'),panel=$('voicePanel');
+ function expandTalk(open){
+  details.setAttribute('aria-expanded',String(open));
+  $('talkOptions').hidden=!open;
+  panel.scrollTop=0;
+ }
+ expandTalk(localStorage.getItem('talkDetailsOpen')==='1');
+ details.onclick=()=>{
+  const open=$('talkOptions').hidden;
+  expandTalk(open);
+  localStorage.setItem('talkDetailsOpen',open?'1':'0');
+ };
+ function showPanel(on){
+  if(on){
+   $('talkMute').before(state);
+   $('talkStrip').append(button);
+   $('talkTiming').prepend($('voiceLengthLabel'));
+   label.textContent='停止';
+   button.setAttribute('aria-label','音声会話を停止');
+  }else{
+   $('voiceTalkRow').append($('voiceLengthLabel'),button,state);
+   button.removeAttribute('aria-label');
+  }
+  panel.hidden=!on;
+  panel.scrollTop=0;
+ }
  const lengths={
   one:{hint:'ひとこと（1文、30字程度）',request:'結論だけを短い1文、30字程度で返してください。'},
   short:{hint:'短め（1〜2文、40〜50トークン目安）',request:'結論から短い1〜2文、目安は40〜50トークン。相づちや簡単な質問は一言か一文だけ。長さを無理に埋めず、必要なときだけ理由を一つ添えてください。'},
@@ -130,7 +156,7 @@
   if(s.node){s.node.port.onmessage=null;s.node.port.close();s.node.disconnect()}
   s.source?.disconnect();s.stream?.getTracks().forEach(track=>track.stop());
   s.context?.close().catch(()=>{});mini?.close();mini=null;
-  $('voicePanel').hidden=true;
+  showPanel(false);
   button.setAttribute('aria-pressed','false');button.dataset.phase='';
   label.textContent='音声会話';state.textContent=reason;state.hidden=!reason;
   if(!mediaBusy&&!job)$('mic').disabled=false;
@@ -334,7 +360,7 @@
    s.node.port.onmessage=e=>accept(s,e.data);
    s.node.onprocessorerror=()=>{if(s===session)stop('マイク処理を続けられませんでした。再度、音声会話を押してください。')};
    s.source.connect(s.node).connect(s.context.destination);
-   pen.clearRect(0,0,180,30);$('voicePanel').hidden=false;
+   pen.clearRect(0,0,180,30);showPanel(true);
    $('talkMute').textContent='ミュート';$('talkMute').setAttribute('aria-pressed','false');
    trace('会話開始');configure();
    prepareVoice();
@@ -368,7 +394,7 @@
   if($('pace').value==='custom'&&job){$('pace').value=opts.talkPace;notice('カスタム秒数は回答の生成後に変更できます。');return}
   opts.talkPace=$('pace').value;apply();
   if(opts.talkPace==='custom'){
-   $('prefs').click();$('gapSeconds').focus();
+   $('prefs').click();settingsPages.reveal($('gapSeconds'));$('gapSeconds').focus();
   }
  };
  $('barge').onchange=()=>{

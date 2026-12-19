@@ -54,7 +54,7 @@ module.exports=async(p,click,save,has)=>{
    throw error;
   }
  };
- const stop=async()=>{await click('#talkCut');await p.waitForFunction(()=>!job&&!speech);await listen()};
+ const stop=async()=>{if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');await p.waitForFunction(()=>!job&&!speech);await listen()};
  const expectSent=async count=>{
   const limit=Date.now()+22000;
   while(sent.length<count&&Date.now()<limit)await p.waitForTimeout(50);

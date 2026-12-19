@@ -135,7 +135,7 @@ let browser;
   await click('#reset');assert.equal(await p.inputValue('#ttsMode'),'fixed');
   await saveSettings();
   assert.equal(await p.inputValue('#talkModeVoice'),'fixed');
-  await click('#chooseModel');await click('#modelSettings');await p.fill('#pairCode','1'.repeat(32));await click('#pairButton');
+  await click('#chooseModel');await click('#modelSettings');await click('#enableRemote');await click('#seeNumber');await click('#pairButton');
   await has('2件のモデルを確認しました');
   await p.waitForFunction(()=>!$('reloadModels').disabled);
   await p.selectOption('#installed',{index:0});
@@ -924,11 +924,11 @@ let browser;
   assert.ok(pets.some(x=>x.phase==='speaking'&&x.face==='joy'));
   assert.ok(await p.evaluate(()=>!JSON.stringify(current.messages).includes('excited')));
   assert.match(await p.textContent('#voiceReport'),/波形への変換　180 ms/);
-  await click('#talkCut');
+  if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');
   await p.waitForFunction(()=>!speech&&!job&&$('voiceTalk').dataset.phase==='listening');
   await feed(900,.18);await feed(2100);
   await p.waitForFunction(()=>speech?.audio.currentTime>0);
-  await click('#talkCut');await p.evaluate(()=>window.finishAnswer());
+  if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');await p.evaluate(()=>window.finishAnswer());
   await p.waitForFunction(()=>!speech&&!job);
   assert.equal(voices.length,8);
   await p.evaluate(()=>{opts.earlySpeech=false;opts.emotionLevel='off';opts.actingLevel='off';window.finishAnswer=null});
@@ -943,6 +943,25 @@ let browser;
   assert.equal(voices[8].delivery,'');assert.equal(voices[8].acting_event,'');
   await click('#voiceTalk');
   assert.deepEqual(errors,[]);console.log('PASS acting',count,'readings, cast, early audio, interrupt, pet, diagnostics');return;
+ }
+ if(process.env.TEST_COMPACT){
+  for(const open of [false,true,false]){
+   await p.reload();await has('接続済み');await click('#voiceTalk');await p.waitForSelector('#talkDetails');
+   assert.equal(await p.isVisible('#talkOptions'),open);
+   for(const width of [1280,390,820]){
+    await p.setViewportSize({width,height:810});
+    const size=await p.locator('#voicePanel').evaluate(e=>[e.clientWidth,e.scrollWidth,e.clientHeight,document.getElementById('compose').clientHeight]);
+    console.log(width,open,size);assert.equal(size[0],size[1]);
+    if(width===1280){
+     await p.locator('#compose').screenshot({path:process.env.TEST_COMPACT+'/'+(open?'expanded':'compact')+'.png'});
+     if(!open)assert.ok(size[2]<65);
+    }
+   }
+   await click('#talkMute');await click('#talkMute');
+   if(!open&&await p.evaluate(()=>localStorage.getItem('talkDetailsOpen')==='0')){await click('#voiceTalk');break}
+   await click('#talkDetails');await click('#voiceTalk');assert.ok(await p.isVisible('#voiceLength'));
+  }
+  assert.deepEqual(errors,[]);return;
  }
  if(process.env.TEST_PET){
   const pets=[],voices=[];
@@ -1042,7 +1061,7 @@ let browser;
   await p.waitForFunction(()=>speech?.playing&&speech?.audio.currentTime>0);assert.ok(Date.now()-start>=420);
   const states=await p.evaluate(()=>window.states);
   for(const phase of ['hearing','speaking','preparing'])assert.ok(states.some(([mode,state])=>mode==='round'&&state===phase),phase);
-  await click('#talkCut');await togglePet(false);
+  if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');await togglePet(false);
   await p.selectOption('#talkVoice','ai');
   assert.deepEqual(await p.evaluate(()=>[opts.ttsAccent,opts.ttsDialect,opts.ttsEnding,opts.voicePet]),['auto','auto','','off']);
   await togglePet(true);
@@ -1138,6 +1157,7 @@ let browser;
   assert.equal(await p.inputValue('#talkGender'),'female');
   assert.equal(await p.inputValue('#talkEnding'),'nya');
   assert.match(await p.innerText('#talkProfile'),/女性.*ミレイ.*にゃー/);
+  if(!await p.isVisible('#talkModeVoice'))await click('#talkDetails');
   if(process.env.TEST_MINI){
    await click('#talkMini');
    await p.waitForFunction(()=>window.documentPictureInPicture?.window?.document.getElementById('miniState'));
@@ -1187,7 +1207,7 @@ let browser;
   assert.match(requests.at(-1).messages[0].content,/でやんす/);
   assert.equal(voices.at(-1).custom,'温かく柔らかな中音');
   assert.equal(voices.at(-1).gender,'female');
-  await click('#talkCut');await listen();
+  if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');await listen();
   await p.selectOption('#pace','1500');transcript='それで';await feed(700,.12);await feed(1600);
   await p.waitForFunction(()=>document.querySelector('#talkDraft').textContent.includes('続きを'));
   assert.equal(requests.length,4);
@@ -1198,7 +1218,7 @@ let browser;
   await p.selectOption('#barge','revise');transcript='もっと短く';await feed(700,.12);await feed(1600);
   await p.waitForFunction(()=>current.messages.filter(m=>m.role==='user').length===6);
   await speaking();assert.match(requests.at(-1).messages.at(-1).content,/補足・訂正/);
-  await click('#talkCut');await listen();await click('#voiceTalk');
+  if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');await listen();await click('#voiceTalk');
   await p.fill('#prompt','図書館の特徴を5つ挙げて');await p.press('#prompt','Enter');
   await p.waitForFunction(()=>!job&&current.messages.at(-1).role==='assistant');
   assert.doesNotMatch(JSON.stringify(requests.at(-1).messages),/カエデ|でやんす|にゃー|音声会話用の返答/);
@@ -1615,7 +1635,7 @@ let browser;
  await click('#deleteChecks');await click('#commitDelete');await p.locator('#confirmBatch').waitFor({state:'hidden'});
  await p.reload();await click('#expand');await p.waitForFunction(n=>document.querySelectorAll('.item').length===n,total-2);
  await p.locator('#history h3 input').last().check();await click('#clearChecks');assert.equal(await p.locator('.item input:checked').count(),0);
- await click('#collapse');await click('#chooseModel');await click('#modelSettings');await p.fill('#pairCode','1'.repeat(32));await click('#pairButton');
+ await click('#collapse');await click('#chooseModel');await click('#modelSettings');await click('#enableRemote');await click('#seeNumber');await click('#pairButton');
  await has('2件のモデルを確認しました');await p.waitForFunction(()=>!document.querySelector('#reloadModels').disabled);
  await has('補助アプリが旧版です');
  await click('#loadInstalled');await click('#acceptLoad');await has('に切り替えました。');
@@ -1633,7 +1653,7 @@ let browser;
  assert.ok(!await p.isChecked('#pictureMode'));
  assert.ok(await p.isDisabled('#loadInstalled'));
  await click('#picker .primary');await p.reload();await click('#chooseModel');await click('#modelSettings');await has('2件のモデルを確認しました');
- p.once('dialog',d=>d.accept());await click('#unpair');await p.locator('#pairCode').waitFor();
+ p.once('dialog',d=>d.accept());await click('#unpair');await p.locator('#enableRemote').waitFor();
  assert.deepEqual(errors,[]);console.log('PASS browser & mock server');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{mock.stdin.end();await browser?.close()});
 

@@ -40,3 +40,5 @@ wheels/
 /pet-white.png
 /pet-plush.png
 /gpu/irodori_tts/training/
+
+!/native/*.voice.gguf

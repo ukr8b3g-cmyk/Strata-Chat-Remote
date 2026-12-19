@@ -1,6 +1,8 @@
-"""Strata Chat's private WSL worker. No network, Torch or GPU runtime."""
+"""Strata Chat's private Windows CPU worker. No network, Torch or GPU runtime."""
 import base64
 import io
+import hashlib
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -9,7 +11,13 @@ import tempfile
 import wave
 
 BIN, MODEL, DECODER = sys.argv[1:4]
-ARGS = [BIN, "worker", MODEL, "--threads", "6", "--precision", "int8", "--codec-decoder", DECODER]
+if DECODER not in ("w384-48k", "w768-48k"):
+    raise ValueError("Invalid decoder")
+ARGS = [BIN, "worker", MODEL, "--precision", "int8", "--codec-decoder", DECODER]
+
+threads = os.environ.get("IRODORI_THREADS", "")
+if threads.isdigit() and 1 <= int(threads) <= 64:
+    ARGS.extend(("--threads", threads))
 
 
 def wav(pcm):
@@ -22,6 +30,7 @@ def wav(pcm):
 
 class Speaker:
     def __init__(self):
+        self.embeddings = {}
         self.proc = self.key = None
         self.user_ref = self.user_clip = None
 
@@ -40,7 +49,7 @@ class Speaker:
     def start(self, *extra):
         self.close()
         self.proc = subprocess.Popen([*ARGS, *extra], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     encoding="utf-8", bufsize=1)
+                                     encoding="utf-8", bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
         ready = json.loads(self.proc.stdout.readline())
         if ready.get("type") != "ready" or ready["model"]["sample_rate"] != 48000:
             raise RuntimeError(str(ready.get("error", "unexpected audio format")))
@@ -69,6 +78,48 @@ class Speaker:
                 raise RuntimeError(str(event.get("error", event["type"])))
         raise RuntimeError("Incomplete CPU audio")
 
+    def preset_bank(self, speaker):
+        # Only precomputed, verified built-in voices. Never store personal references.
+        if getattr(self, "bank", None) is None:
+            self.bank = {}
+            try:
+                manifest = json.loads((Path(BIN).parent / "voices.json").read_text("utf8"))
+                for name, hashes in manifest.items():
+                    wav = Path(BIN).parent.parent / "voices" / (name + ".wav")
+                    ref = Path(BIN).parent / (name + ".voice.gguf")
+                    if wav.is_file() and ref.is_file() and hashes == [
+                            hashlib.sha256(p.read_bytes()).hexdigest() for p in (wav, ref)]:
+                        self.bank[name] = ref
+            except (OSError, ValueError):
+                self.bank = {}
+        if speaker not in self.bank:
+            return False
+        if self.key != "builtin-bank" or not self.proc or self.proc.poll() is not None:
+            refs = []
+            for name, ref in self.bank.items():
+                refs.extend(("--add-voice", name + "=" + str(ref)))
+            self.start(*refs)
+            self.key = "builtin-bank"
+        self.voice_id = speaker
+        return True
+
+    def encode(self, sample, voice):
+        # Reuse only bundled presets. Personal references and temporary WAVs are excluded.
+        key = None
+        if sample.parent == Path(__file__).resolve().parent / "voices" and os.getenv("IRODORI_CACHE") != "0":
+            model = Path(MODEL).stat()
+            key = (model.st_size, model.st_mtime_ns, hashlib.sha256(sample.read_bytes()).digest())
+            if key in self.embeddings:
+                voice.write_bytes(self.embeddings[key])
+                return
+        subprocess.run([BIN, "voice", sample, voice, "--model", MODEL],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       creationflags=subprocess.CREATE_NO_WINDOW, timeout=60, check=True)
+        if key is not None:
+            if len(self.embeddings) >= 16:
+                self.embeddings.pop(next(iter(self.embeddings)))
+            self.embeddings[key] = voice.read_bytes()
+
     def prepare(self, job):
         seed = job["seed"]
         caption = job.get("voice_caption")
@@ -76,6 +127,7 @@ class Speaker:
         speaker = job.get("speaker")
         if speaker and speaker.startswith("user-"):
             if "reference_wav" in job:
+                self.key = None
                 self.user_clip = base64.b64decode(job.pop("reference_wav"), validate=True)
                 self.user_ref = speaker
             if self.user_ref != speaker:
@@ -83,6 +135,8 @@ class Speaker:
         else:
             self.user_ref = self.user_clip = None
         self.voice_id = "ref"
+        if speaker and os.getenv("STRATA_PRESET_BANK") != "0" and self.preset_bank(speaker):
+            return
         cast = tuple(job.get("cast_speakers", ()))
         if speaker and speaker in cast and len(cast) > 1 and cast != getattr(self, "unsupported", None):
             if self.key != cast or not self.proc or self.proc.poll() is not None:
@@ -93,8 +147,7 @@ class Speaker:
                         for name in cast:
                             sample = Path(__file__).resolve().parent / "voices" / (name + ".wav")
                             voice = Path(folder) / (name + ".voice.gguf")
-                            subprocess.run([BIN, "voice", sample, voice, "--model", MODEL],
-                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60, check=True)
+                            self.encode(sample, voice)
                             refs.extend(("--add-voice", name + "=" + str(voice)))
                         self.start(*refs)
                         self.key = cast
@@ -123,8 +176,7 @@ class Speaker:
                         self.close()
                         sample = Path(folder) / "sample.wav"
                         sample.write_bytes(audio)
-                    subprocess.run([BIN, "voice", sample, voice, "--model", MODEL],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60, check=True)
+                    self.encode(sample, voice)
                     self.start("--add-voice", "ref=" + str(voice))
                 self.key = key
 
@@ -149,7 +201,7 @@ if __name__ == "__main__":
                 speaker.close()
                 response = {"error": str(exc)}
             if response.get("ok"):
-                response["engine"] = "cpu_fast" if DECODER=="w384-48k" else "cpu_balance"
+                response["engine"] = "cpu_fast" if DECODER == "w384-48k" else "cpu_balance"
             print(json.dumps(response), flush=True)
     finally:
         speaker.close()

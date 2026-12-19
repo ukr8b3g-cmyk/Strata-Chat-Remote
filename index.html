@@ -23,10 +23,12 @@
 </div>
 <div id="serverMenu" popover class="headerMenu" role="menu" aria-label="接続先">
 <div id="serverList" role="group" aria-label="サーバー"></div>
+<button id="openRemote" role="menuitem" data-i="sliders">Strata のリモート操作</button>
 <button id="editConnection" role="menuitem" data-i="gear">接続設定</button>
 </div>
 <div id="modelMenu" popover class="headerMenu" role="menu" aria-label="モデル">
 <div id="quickModels" role="group" aria-label="モデル一覧"></div>
+<button id="registerSwitch" role="menuitem" hidden>リモート操作を設定</button>
 <button id="modelSettings" role="menuitem" data-i="sliders">モデルの読み込み・設定</button>
 </div>
 <div class="spacer"></div>
@@ -73,19 +75,21 @@
 <div id="capture" hidden><span id="recordState" role="status"></span><canvas id="level" aria-label="マイクの波形" height="36"></canvas><time id="elapsed"></time><button id="discard" class="icon" data-i="x" title="音声入力を取り消す（Esc）"></button><button id="accept" class="icon" data-i="tick" title="音声入力を確定（Enter）"></button></div>
 <div id="pendingRow" class="row" hidden><span id="pendingInfo"></span><button type="button" id="queueText">予約送信</button><button type="button" id="undoQueue" hidden>予約取消</button></div>
 <div id="talkBox"><div id="voicePanel" hidden>
-<div class="row"><label>速さ <select id="talkRate" aria-label="会話の再生速度"></select></label><canvas id="voiceWave" height="30" width="180" aria-label="マイク音量"></canvas>
-<button type="button" id="talkMute" aria-pressed="false">ミュート</button><button type="button" id="talkCut">中断</button><button type="button" id="talkMini">ミニ表示</button></div>
-<div class="row"><label>間隔 <select id="pace"></select></label><label>応答中 <select id="barge"></select></label>
-<button type="button" id="talkCommit">今すぐ送信</button>
+<div class="row" id="talkStrip">
+<select id="talkVoice" aria-label="会話のキャラクター"></select><select id="talkRate" aria-label="会話の再生速度"></select><canvas id="voiceWave" height="30" width="180" aria-label="マイク音量"></canvas>
+<button type="button" id="talkMute" aria-pressed="false">ミュート</button><button type="button" id="talkDetails" aria-controls="talkOptions" aria-expanded="false">詳細</button>
 </div>
-<div class="row"><label>声の名前 <select id="talkVoice" aria-label="会話のキャラクター"></select></label>
-<label>声 <select id="talkGender" aria-label="会話の声の性別"></select></label>
+<div id="talkOptions" hidden>
+<div class="row" id="talkTiming"><label>間隔 <select id="pace"></select></label><label>応答中 <select id="barge"></select></label><button type="button" id="talkCut">中断</button><button type="button" id="talkMini">ミニ表示</button></div>
+<div class="row"><label>声 <select id="talkGender" aria-label="会話の声の性別"></select></label>
 <label>方言 <select id="talkDialect"></select></label>
 <label>発音 <select id="talkAccent"></select></label>
 <label>語尾 <select id="talkEnding" aria-label="会話の語尾"></select></label>
 <label class="row"><input type="checkbox" id="talkTone">口調を使う</label></div>
 <div class="row"><label>声の作り方 <select id="talkModeVoice" aria-label="会話中の声の作り方"></select></label><label>アバター <select id="talkSprite"><option value="small">丸型</option><option value="full">全身</option></select></label><small id="talkEngineState" role="status"></small></div>
-<div class="row"><small id="talkProfile"></small><small id="talkDraft"></small></div>
+
+<small id="talkProfile"></small></div>
+<div class="row" id="talkAction"><small id="talkDraft"></small><button type="button" id="talkCommit">今すぐ送信</button></div>
 </div><div id="voiceTalkRow"><label class="select" id="voiceLengthLabel">返答<select id="voiceLength" aria-label="音声会話の返答の長さ">
 <option value="one">ひとこと</option><option value="short">短め</option><option value="normal" selected>標準</option><option value="detail">詳しく</option><option value="free">指定なし</option>
 </select></label><button type="button" id="voiceTalk" data-i="mic" aria-pressed="false"><span>音声会話</span></button><span id="voiceTalkState" role="status" aria-live="polite" hidden></span></div></div>
@@ -107,6 +111,7 @@
 <div class="address"><input id="address" autocomplete="off" spellcheck="false" placeholder="http://…/v1"><input id="port" autocomplete="off" type="number" min="1" max="65535" aria-label="ポート"></div>
 <label id="keyLabel" for="secret">APIキー</label><input id="secret" autocomplete="off" type="password" placeholder="Strataで作成したキーを貼り付け">
 <p>キーはこのPCのWindowsユーザー用に暗号化して保存します。LAN内の通信にはHTTPを使うため、信頼できるネットワークでご利用ください。</p>
+<div id="switchSetup"><button type="button" id="setupRemote">Strata のリモート操作</button><small id="switchHint"></small></div>
 <div id="result" role="status"></div>
 <button id="openPacks">音声機能と診断</button></div>
 <div class="actions"><button id="forget">キーを消去</button><div class="spacer"></div><button id="check">接続テスト</button><button class="primary" id="saveKey">確認して保存</button></div></dialog>
@@ -116,8 +121,7 @@
 <small id="hardware"></small>
 <p>音声機能は任意です。表示容量はモデルのみで、ライブラリの分は別途必要です。</p>
 <div id="packList"></div>
-<small>音声認識は Windows で動きます。標準は Q4_K（CPU）です。Q8_0 を追加すると、チャット設定で CPU と GPU（Vulkan）を切り替えられます。読み上げには CPU なら WSL 2 と Ubuntu、GPU なら NVIDIA CUDA が必要です。</small>
-<button id="wslInstall">WSL と Ubuntu のセットアップを開始</button>
+<small>音声認識は Windows で動きます。標準は Q4_K（CPU）です。Q8_0 を追加すると、チャット設定で CPU と GPU（Vulkan）を切り替えられます。読み上げの標準は Windows CPU・バランスです。高速と同じモデルを使います。GPU 版には NVIDIA CUDA が必要です。</small>
 <details><summary>モデルの保存先・共有設定</summary>
 <label for="folderPath">専用モデルフォルダ</label><input id="folderPath">
 <label for="studioPath">既存の Irodori-TTS Studio（任意）</label><input id="studioPath">
@@ -146,10 +150,8 @@
 <section id="resident"><h3>読み込み済みのモデル</h3>
 <div id="residents"></div><small id="unloadHint" hidden>アンロードするとメモリが空きます。モデルのファイルは残ります。</small></section>
 <section id="strataControls"><h3>ダウンロード済みのモデル</h3>
-
-<div id="pairPanel"><p>Strata 側で Model Switch の「コードを発行」を押し、5分以内に入力してください。StrataのAPIキーとは別です。</p>
-<label for="pairCode">ペアリングキー</label><input id="pairCode" type="password" autocomplete="off" maxlength="32">
-<button id="pairButton">接続して保存</button></div>
+<div id="pairPanel"><p>このPCから、Strata のモデルを切り替えたり、先読みや画像の設定を変更したりできます。</p>
+<button id="enableRemote">リモート操作を設定</button></div>
 <div id="installedPanel" hidden><select id="installed" aria-label="ダウンロード済みのモデル"></select>
 <div id="draftPanel" hidden><label for="draftMode">先読み</label>
 <select id="draftMode" aria-describedby="draftHint"></select>
@@ -161,6 +163,26 @@
 <p id="loadInfo" hidden></p>
 <p id="remoteStatus" role="status"></p></section>
 </div><div class="actions"><button id="reloadModels" data-i="retry">一覧を更新</button><button class="primary" data-close>閉じる</button></div></dialog>
+<dialog id="remoteDialog" aria-labelledby="remoteTitle">
+<div class="title"><h2 id="remoteTitle">Strata のリモート操作</h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+<div class="fields">
+<strong id="remoteTarget"></strong>
+<div id="remoteSetup">
+<p>モデルの切り替え・解放、先読み、画像の設定に使います。会話だけのときや LM Studio では不要です。</p>
+<p><b>① Strata 側のPC</b><br>Strata Model Switch を開き、「登録コードを発行」を押します。</p>
+<p><b>② このPC</b><br>「番号を表示」を押し、両方の番号が同じか見比べます。入力は不要です。</p>
+<button id="seeNumber" class="primary">番号を表示</button>
+<div id="matchBox" hidden>
+<output id="comparison"></output>
+<p>違う番号なら閉じてください。一致したら下のボタンを押し、Strata 側で接続元を確認して「はい」を選びます。</p>
+<label class="row"><input id="pairRemember" type="checkbox" checked> 次回から登録を省略する</label>
+<button id="pairButton" class="primary">番号が一致したので登録</button>
+</div>
+<small>5分は番号の有効期限です。登録後の操作に時間制限はありません。</small>
+</div>
+<div id="remoteReady" hidden><p id="remoteNext"></p><button id="manageFromRemote" class="primary">モデルを管理</button><button id="retryRemote">登録し直す</button></div>
+<div id="registrationStatus" role="status"></div>
+</div></dialog>
 <dialog id="confirmLoad" aria-labelledby="loadTitle" aria-describedby="loadWarning">
 <div class="title"><h2 id="loadTitle">モデルを読み込みますか？</h2><button type="button" data-close class="icon" aria-label="閉じる" title="閉じる" data-i="x"></button></div>
 <div class="fields"><strong id="loadTarget"></strong><small id="loadChanges" hidden></small>
@@ -256,7 +278,7 @@
 <label class="row">語尾<select id="ttsEnding"><option value="">おまかせ</option><option value="plain">ふつうの語尾</option></select></label>
 <label id="ttsPersonalityRow">ほかに希望があれば（任意）<input id="ttsPersonality" maxlength="120" placeholder="例：冗談を少し交えて、友達みたいに話して"></label>
 <h4>読み上げエンジン</h4>
-<button type="button" id="settingsPacks">音声機能と診断</button><label class="row">エンジン<select id="ttsEngine"><option value="cpu_balance">CPU・バランス（PDD4・既定）</option><option value="cpu_fast">CPU・高速（PDD4）</option><option value="auto">自動（GPU・PDD4 / CPU）</option><option value="pdd2">GPU・PDD2</option><option value="pdd4">GPU・PDD4</option></select></label>
+<button type="button" id="settingsPacks">音声機能と診断</button><label class="row">エンジン<select id="ttsEngine"><option value="cpu_balance">CPU・バランス（Windows・標準）</option><option value="cpu_fast">CPU・高速（Windows）</option><option value="auto">自動（GPU・PDD4 / CPU）</option><option value="pdd2">GPU・PDD2</option><option value="pdd4">GPU・PDD4</option></select></label>
 <small id="engineState" role="status">読み込み状態を確認中…</small>
 <p id="cpuHint" hidden>GPUを使わずに読み上げます。</p>
 <label class="row">声の作り方<select id="ttsMode"><option value="direct">音質優先</option><option value="fixed">声の固定優先</option></select></label>

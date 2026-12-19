@@ -6,7 +6,6 @@ const setupLabels={
  '#forget':['キーを消去','Forget key'], '#check':['接続テスト','Test'], '#saveKey':['確認して保存','Test & save'],
  '#packs h2':['音声機能と診断','Voice & diagnostics'],'#diagnose':['診断','Check'],'#copyDiag':['結果をコピー','Copy report'],
  '#removePacks':['モデル削除','Remove models'],'#installPacks':['追加・修復','Install / repair'],
- '#wslInstall':['WSL と Ubuntu のセットアップを開始','Set up WSL and Ubuntu'],
  '#packs summary':['モデルの保存先・共有設定','Model storage and sharing'],
  '[for=folderPath]':['専用モデルフォルダ','Model folder'], '[for=studioPath]':['既存の Irodori-TTS Studio（任意）','Existing Irodori-TTS Studio (optional)'],
  '#saveFolder':['保存先を適用','Apply paths'],
@@ -19,7 +18,7 @@ function setupLanguage(){
  for(const [selector,text] of [
   ['#network p','The key is encrypted for this Windows account. Connections use HTTP. Use a trusted LAN only.'],
   ['#packs p','Voice is optional. Sizes exclude libraries.'],
-  ['#packList + small','Haas runs on Windows. Q4_K (CPU) is the default. Select Q8_0 once for CPU and Vulkan GPU recognition. Only speech synthesis requires Ubuntu on WSL 2 (CPU) or NVIDIA CUDA (GPU).'],
+  ['#packList + small','Haas runs on Windows. Q4_K (CPU) is the default. Select Q8_0 once for CPU and Vulkan GPU recognition. Speech synthesis defaults to Windows CPU (Balanced). Fast uses the same model. GPU synthesis requires NVIDIA CUDA.'],
   ['#packs details small','Only use a trusted installation. Its Python and engine will run locally. Leave blank to stop sharing. Models are not moved.']
  ]){
   const el=document.querySelector(selector);el.dataset.ja??=el.textContent;el.textContent=en?text:el.dataset.ja;
@@ -28,6 +27,8 @@ function setupLanguage(){
 }
 function syncEndpointFields(){
  const name=$('endpoint').value,lm=name!=='strata',en=setupEnglish(),profile=config.profiles[name];
+ $('switchSetup').hidden=lm;
+ if(!lm)remoteHint();
  document.querySelector('#network .targets').hidden=lm;
  $('address').readOnly=name==='lm-local';
  $('address').placeholder=lm?'192.168.1.20':'http://…/v1';
@@ -95,9 +96,10 @@ function selectAvailableASR(installed=[]){
  localStorage.setItem('prefs',JSON.stringify(opts));
 }
 const packNames={haas15_q8:'Haas v1.5 Q8_0（CPU / GPU 共用）',haas15_q4:'Haas v1.5 Q4_K（標準・CPU）',haas:'Haas v1.0（従来版）',whisper:'Whisper Base',cpu:'CPU・PDD4（バランス／高速）',pdd4:'GPU・PDD4',pdd2:'GPU・PDD2'};
-let poll;
+let poll, nativeRuntime;
 function showPacks(data,init=false){
  clearTimeout(poll);
+ nativeRuntime=data.nativeRuntime;
  if(init){$('folderPath').value=data.folder;$('studioPath').value=data.studio}
  const selected=new Set(checkedPacks());
  $('packList').replaceChildren();
@@ -110,7 +112,7 @@ function showPacks(data,init=false){
   $('packList').append(label);
  }
  $('packStatus').textContent=data.message;
- for(const id of ['installPacks','saveFolder','removePacks','wslInstall'])$(id).disabled=data.running;
+ for(const id of ['installPacks','saveFolder','removePacks'])$(id).disabled=data.running;
  if(data.running)poll=setTimeout(()=>packs('components'),1200);
  else selectAvailableASR(Object.keys(data.items).filter(k=>data.items[k].ready));
 }
@@ -125,14 +127,13 @@ $('openPacks').onclick=$('settingsPacks').onclick=async()=>{
  $('hardware').textContent='メモリ '+Math.round(r.ram/1024)+' GB  ·  '+(r.vram?'GPU 空き '+(r.free/1024).toFixed(1)+' / '+(r.vram/1024).toFixed(1)+' GB':'NVIDIA GPU 未検出');
 };
 $('saveFolder').onclick=()=>packs('components-config',{folder:$('folderPath').value,studio:$('studioPath').value},true);
-$('installPacks').onclick=()=>packs('components-install',{keys:checkedPacks()});
+$('installPacks').onclick=()=>{
+ const keys=checkedPacks();
+ if(keys.includes('cpu')&&nativeRuntime===false&&!confirm(setupEnglish()?'Download and install Microsoft Visual C++ x64 for CPU speech?':'CPU 読み上げに必要な Visual C++ x64 を Microsoft から取得し、インストールしますか？'))return;
+ packs('components-install',{keys});
+};
 $('removePacks').onclick=()=>{
  if(confirm('選択した機能のダウンロード済みモデルを削除しますか？ 共用ファイルとライブラリは残ります。'))packs('components-install',{keys:checkedPacks(),remove:true});
-};
-$('wslInstall').onclick=async()=>{
- if(confirm('Windows の管理者権限で WSL と Ubuntu をインストールします。再起動が必要になることがあります。続けますか？')){
-  try{await api('wsl-install',{});$('packStatus').textContent='Windows の案内に従ってください。'}catch(e){$('packStatus').textContent=message(e)}
- }
 };
 $('diagnose').onclick=async()=>{
  $('diagnose').disabled=true;
@@ -148,7 +149,7 @@ $('diagnose').onclick=async()=>{
   else lines.push('Model Switch  未登録（任意）');
   for(const [k,item] of Object.entries(data.items))lines.push(packNames[k]+'  '+(item.ready?'導入済み':'未導入'));
   const info=await api('diagnostics',{});
-  lines.push('PDF  '+(info.pdf?'利用可能':'未導入'),'Ubuntu  '+(info.ubuntu?'確認済み':'未確認'),'Web検索  '+(webEnabled()?'オン':'オフ'));
+  lines.push('PDF  '+(info.pdf?'利用可能':'未導入'),'Visual C++ x64  '+(info.nativeRuntime?'確認済み':'未確認'),'Web検索  '+(webEnabled()?'オン':'オフ'));
   $('diagnostic').textContent=lines.join('\n');$('copyDiag').disabled=false;
  }finally{$('diagnose').disabled=false}
 };

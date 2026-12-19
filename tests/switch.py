@@ -32,15 +32,22 @@ with HTTPServer(('127.0.0.1',49379),Handler) as server:
     with tempfile.TemporaryDirectory() as temp:
         pairproc=subprocess.Popen([str(Path(__file__).with_name("PairTest.exe"))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         try:
-            invite=secrets.token_hex(16)
-            pairproc.stdin.write(str(Path(temp)/"test.dat")+"\n"+invite+"\n");pairproc.stdin.flush()
+
+            pairproc.stdin.write(str(Path(temp)/"test.dat")+"\n");pairproc.stdin.flush()
+            invite=pairproc.stdout.readline().strip()
             assert pairproc.stdout.readline().strip()=="ready"
             import time;time.sleep(.4)
             found=network.discover(["127.0.0.1"])
             assert any(i["host"]=="127.0.0.1" and i["port"]==49379 for i in found)
-            report=client.request("127.0.0.1",invite,"list")
+            try:client.register("127.0.0.1","999999999999" if invite!="9999 9999 9999" else "000000000000")
+            except ValueError:pass
+            else:raise AssertionError("wrong digits")
+            assert client.preview("127.0.0.1")==invite.replace(" ","")
+            key1=client.register("127.0.0.1",invite)
+            report=client.request("127.0.0.1",key1,"list")
+            report["session_key"]=key1
             assert client.request("127.0.0.1",report["session_key"],"list")["models"]==report["models"]
-            try:client.request("127.0.0.1",invite,"list")
+            try:client.register("127.0.0.1",invite)
             except ValueError:pass
             else:raise AssertionError("replayed pairing code")
             print("PASS discovery, single-use code, derived session")

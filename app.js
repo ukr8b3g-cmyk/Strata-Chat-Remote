@@ -529,7 +529,7 @@ async function chooseQuickModel(option){
  const finish=chatLoading(lmLive.has(id)?'モデルを切り替え中':'モデルを読み込み中',modelName(id));
  try{
   await modelAction('prepare',id,{loadNow:true,options:storedLoad(id)||{}});
-  const data=await api('verify',{endpoint,model:id});
+  const data=await api('verify',{endpoint,allowEmpty:endpoint==='strata',model:id});
   if(data.model!==id||!data.live?.includes(id))throw Error('LM Studio で読み込みを確認できませんでした。');
   setModels(data);
   localStorage.setItem(key,id);
@@ -538,7 +538,7 @@ async function chooseQuickModel(option){
   // The previous instance may already have been released before a failed load.
   if(!e.cancelled){
    try{
-    const data=await api('verify',{endpoint,model:previous});
+    const data=await api('verify',{endpoint,allowEmpty:endpoint==='strata',model:previous});
     setModels({...data,model:data.models.includes(previous)?previous:''});
    }catch{
     menu.replaceChildren();lmLive.clear();status('未接続');displayModel();
@@ -567,17 +567,19 @@ function fillModelMenu(){
  }));
  if(lm&&menu.length)$('quickModels').prepend(node('p','','選ぶと読み込みが始まり、完了後に切り替わります。'));
  if(!menu.length)$('quickModels').append(node('p','',config.saved?'モデルがありません。一覧を更新してください。':'接続先を設定してください。'));
+ $('registerSwitch').hidden=usingLM()||config.paired;
  $('modelSettings').textContent=usingLM()?'モデルの読み込み・解放':'モデルの読み込み・設定';
  $('modelSettings').prepend(icon('sliders'));
 }
 function mountMenu(triggerId,menuId,fill){
  const trigger=$(triggerId),menu=$(menuId);
- const items=()=>Array.from(menu.querySelectorAll('button:not(:disabled)'));
+ const items=()=>Array.from(menu.querySelectorAll('button:not(:disabled):not([hidden])'));
  const position=()=>{
   if(!menu.matches(':popover-open'))return;
   const box=trigger.getBoundingClientRect(),top=box.bottom+6;
+  const left=Math.max(8,Math.min(box.left,innerWidth-menu.offsetWidth-8));
   menu.style.maxHeight=Math.max(80,innerHeight-top-10)+'px';
-  menu.style.left=Math.max(8,Math.min(box.left,innerWidth-menu.offsetWidth-8))+'px';
+  menu.style.left=left+'px';
   menu.style.top=top+'px';
  };
  function open(last=false){
@@ -617,6 +619,84 @@ $('modelSettings').onclick=()=>{
  $('picker').showModal();
  refreshPicker();
 };
+function remoteHint(){
+ const p=config.profiles.strata;
+ const changed=!p.hasKey||$('address').value.trim()!==p.host||Number($('port').value)!==p.port||!!$('secret').value;
+ $('setupRemote').disabled=changed;
+ $('switchHint').textContent=changed?'先に「確認して保存」を押してください。登録番号は APIキー欄には入力しません。':
+  config.paired?'登録済みです。モデルは上部の「モデル」から管理できます。':'モデルの切り替え・解放を使う場合だけ設定します。会話だけなら不要です。';
+}
+let pairing=false;
+function remoteScreen(ready){
+ $('matchBox').hidden=true;$('comparison').textContent='';
+ $('remoteSetup').hidden=ready;$('remoteReady').hidden=!ready;
+ $('seeNumber').textContent='番号を表示';
+ $('remoteNext').textContent=usingLM()?'登録済みです。「接続先」で Strata を選ぶと、上部の「モデル」から操作できます。':'登録済みです。Strata 側のスイッチを起動したまま、上部の「モデル」から操作できます。';
+ $('manageFromRemote').hidden=!!usingLM();
+ $('registrationStatus').textContent='';
+ $('remoteDialog').scrollTop=0;
+}
+function openRemote(){
+ const p=config.profiles.strata;
+ if(!p.hasKey||!p.host){
+  if(!$('network').open)network('strata');
+  $('result').textContent='最初に Strata の接続先と APIキーを保存してください。その後「接続先」→「Strata のリモート操作」を開きます。';
+  return;
+ }
+ $('remoteTarget').textContent='操作する Strata　'+p.host+'：'+p.port;
+ remoteScreen(config.paired);
+ $('remoteDialog').showModal();
+}
+$('openRemote').onclick=$('registerSwitch').onclick=$('setupRemote').onclick=$('enableRemote').onclick=openRemote;
+$('retryRemote').onclick=()=>remoteScreen(false);
+$('remoteDialog').oncancel=e=>{if(pairing)e.preventDefault()};
+$('remoteDialog').onclose=()=>{$('comparison').textContent=''};
+$('manageFromRemote').onclick=()=>{
+ $('remoteDialog').close();
+ if($('network').open)$('network').close();
+ if(!$('picker').open)$('modelSettings').click();else refreshPicker();
+};
+async function pairStep(confirmNumber){
+ if(pairing)return;
+ const {host,port}=config.profiles.strata;
+ const args={host,port};
+ const status=$('registrationStatus');
+ const controls=$('remoteDialog').querySelectorAll('button,input');
+ const number=$('comparison').textContent.replace(/\s/g,'');
+ if(confirmNumber&&!/^\d{12}$/.test(number))return;
+ pairing=true;
+ controls.forEach(el=>el.disabled=true);
+ status.className='';
+ status.textContent=confirmNumber?'Strata 側のPCで接続元を確認し、「はい」を押してください。':'スイッチに接続しています…';
+ if(!confirmNumber){$('comparison').textContent='';$('matchBox').hidden=true}
+ status.scrollIntoView({block:'nearest'});
+ try{
+  if(!confirmNumber){
+   const data=await api('switch-preview',args);
+   if(!/^\d{12}$/.test(data.number))throw Error('番号を取得できませんでした。');
+   $('comparison').textContent=data.number.match(/.{4}/g).join(' ');
+   $('matchBox').hidden=false;
+   $('seeNumber').textContent='番号を再表示';
+   status.textContent='';
+   $('pairButton').scrollIntoView({block:'nearest'});
+  }else{
+   const remember=$('pairRemember').checked;
+   await api('switch-register',{...args,number,remember});
+   config.paired=true;
+   remoteScreen(true);remoteHint();
+   if($('picker').open){
+    $('remoteDialog').close();pairView();await listInstalled();
+   }else status.textContent=remember?'登録を保存しました。次回から番号の確認は不要です。':'今回は保存していません。アプリの終了後は再登録が必要です。';
+  }
+ }catch(e){
+  $('comparison').textContent='';$('matchBox').hidden=true;
+  $('seeNumber').textContent='番号を表示';
+  status.className='warn';status.textContent=message(e);
+  status.scrollIntoView({block:'nearest'});
+ }finally{pairing=false;controls.forEach(el=>el.disabled=false)}
+}
+$('seeNumber').onclick=()=>pairStep(false);
+$('pairButton').onclick=()=>pairStep(true);
 let switching=false,remotePending=false;
 function pairView(){
  $('resident').hidden=!config.paired;
@@ -626,7 +706,7 @@ function pairView(){
 }
 function remoteLock(v){
  remotePending=v;
- for(const id of ['pairButton','installed','draftMode','loadInstalled','unpair','pairCode'])$(id).disabled=v;
+ for(const id of ['installed','draftMode','loadInstalled','unpair','enableRemote'])$(id).disabled=v;
  $('pictureMode').disabled=v||!$('pictureMode').dataset.initial;
 }
 const draftNames={auto:'自動（推奨）',on:'MTP（オン）',dflash2:'DFlash2',off:'オフ'};
@@ -682,7 +762,7 @@ function installedList(data){
    const change=(!!draft.value&&draft.value!==current)||!!pictureChange();
    $('loadInstalled').textContent=same?(change?'モデルを再読み込み':'読み込み済み（変更なし）'):'読み込んで切り替え';
    $('loadInstalled').disabled=remotePending||data.busy||data.live.length>1||!menu.value||(same&&!change);
-   $('draftHint').textContent=!data.drafting?'先読みの変更にはStrata側の StrataModelSwitch.exe の更新が必要です。':
+   $('draftHint').textContent=!data.drafting?'先読みの変更にはStrata側の Strata Model Switch の更新が必要です。':
     !settings?'このモデルの先読み設定は利用できません。':
     change?'読み込み時にモデル別に保存します。必要な補助ファイルをStrataがダウンロードする場合があります。':'';
   };
@@ -691,14 +771,14 @@ function installedList(data){
  menu.onchange();
  $('remoteStatus').textContent=data.busy?'Strataで処理中です。':data.live.length>1?'複数のモデルが起動中です。':data.models.length+'件のモデルを確認しました。';
 }
-async function listInstalled(key=''){
+async function listInstalled(){
  if(remotePending)return;
  remoteLock(true);
  $('residents').replaceChildren();$('unloadHint').hidden=true;
  $('remoteStatus').textContent='ダウンロード済みのモデルを確認中…';
  try{
-  const data=await api('switch-list',{key});
-  config.paired=true;pairView();$('pairCode').value='';
+  const data=await api('switch-list');
+  config.paired=true;pairView();
   remoteLock(false);installedList(data);
  }catch(e){
   remoteLock(false);$('loadInstalled').disabled=true;
@@ -718,10 +798,8 @@ function refreshPicker(){
  if(config.paired)listInstalled();
  else $('remoteStatus').textContent='';
 }
-$('picker').onclose=()=>{$('pairCode').value=''};
-$('pairButton').onclick=()=>listInstalled($('pairCode').value.trim());
 $('unpair').onclick=async()=>{
- if(!confirm('このPCから補助アプリのペアリングキーを消去しますか？'))return;
+ if(!confirm('リモート操作の登録を解除しますか？ Strata の会話用APIキーは残ります。'))return;
  await api('switch-forget');config.paired=false;pairView();$('remoteStatus').textContent='';
 };
 $('picker').oncancel=e=>{if(switching)e.preventDefault()};
@@ -817,7 +895,7 @@ async function refreshModels(){
  $('modelInfo').textContent='モデル一覧を確認しています…';
  const finish=chatLoading('モデル一覧を確認中',endpointLabels[endpoint]);
  try{
-  const data=await api('verify',{endpoint,model:localStorage.getItem(modelKey())||$('model').value});
+  const data=await api('verify',{endpoint,allowEmpty:endpoint==='strata',model:localStorage.getItem(modelKey())||$('model').value});
   if(version===refreshVersion&&!job&&!changingServer&&config.saved&&config.port===port&&config.endpoint===endpoint){setModels(data);status('接続済み',true);notice()}
  }catch(e){if(version===refreshVersion&&!job&&!changingServer&&config.saved&&config.port===port&&config.endpoint===endpoint){
   $('model').replaceChildren();displayModel();
@@ -859,6 +937,7 @@ function renderEndpoint(){
  $('servers').replaceChildren();
  setupLanguage();
 }
+for(const id of ['address','port','secret'])$(id).addEventListener('input',remoteHint);
 $('endpoint').onchange=renderEndpoint;
 function network(endpoint=config.endpoint){
  if(changingServer||switching||job||mediaBusy)return;
@@ -878,14 +957,15 @@ async function verify(save){
  try{
   const endpoint=$('endpoint').value,port=Number($('port').value);
   const host=$('address').value.trim();
-  const args={endpoint,port,host,key:$('secret').value,model:localStorage.getItem(modelKey(endpoint,port,host))};
+  if(endpoint==='strata'&&/^\d{12}$/.test($('secret').value.replace(/[\s-]/g,'')))throw Error('登録番号の入力は不要です。ここには Strata 本体の「配信」で発行した APIキーを入力します。');
+  const args={endpoint,port,host,key:$('secret').value,allowEmpty:endpoint==='strata',model:localStorage.getItem(modelKey(endpoint,port,host))};
   const r=await (save?saveConnection(args):api('verify',args));
   if(save){
    activateConnection(r);
    $('network').close();notice();$('prompt').focus();
   }else result.textContent=endpointLabels[endpoint]+' に接続できました。モデル '+r.models.length+'件。「確認して保存」で切り替えます。';
  }catch(e){result.className='warn';result.textContent=message(e)}
- finally{for(const b of $('network').querySelectorAll('button,input,select'))b.disabled=false}
+ finally{for(const b of $('network').querySelectorAll('button,input,select'))b.disabled=false;remoteHint()}
 }
 $('saveKey').onclick=()=>verify(true);
 $('check').onclick=()=>verify(false);
@@ -894,7 +974,7 @@ $('forget').onclick=async()=>{
  if(confirm(endpointLabels[endpoint]+' の認証情報をこのPCから消去しますか？')){
   config.profiles=(await api('forget',{endpoint})).profiles;
   renderEndpoint();
-  if(endpoint==='strata')config.paired=false;
+  if(endpoint==='strata'){config.paired=false;remoteHint()}
   if(endpoint!==config.endpoint)return;
   if(usingLM()){await refreshModels();return}
   config.saved=false;$('model').replaceChildren();displayModel();status('キー未設定');$('network').close();
@@ -1292,7 +1372,10 @@ $('stopReading').onclick=()=>endSpeech();
 window.addEventListener('pagehide',()=>endSpeech());
 function playNext(task){
  if(speech!==task||task.playing||task.held||task.gap)return;
- if(!task.queue.length){if(task.done)endSpeech(task,false,task.started&&!task.failed?'ended':'error');return;}
+ if(!task.queue.length){
+  if(task.done)endSpeech(task,false,task.started&&!task.failed?'ended':'error');
+  return;
+ }
  const {blob:bytes,pause,face,lips}=task.queue.shift();task.ackPause=pause;task.lips=lips;task.face=face;
  if(task.url)URL.revokeObjectURL(task.url);
  task.url=URL.createObjectURL(bytes);
@@ -1893,7 +1976,10 @@ async function readAnswer(event,index,text,settings=opts,voiceOwner=null,channel
  }catch(error){
   if(speech===task){
    if(index>=0&&task.started){
-    task.done=true;task.failed=true;status('続きの合成に失敗しました。受信済みの音声まで再生します。'+message(error));playNext(task);
+    // The worker can fail several sentences ahead of playback. Drain valid audio.
+    task.done=true;task.failed=true;
+    status('読み上げの続きが届きませんでした。受信済みの音声まで再生します。'+message(error));
+    playNext(task);
    }else{endSpeech(task,false,'error');status(message(error))}
   }
  }
@@ -1926,6 +2012,7 @@ $('ttsEngine').addEventListener('change',refreshEngine);
 function showVoiceCustom(){
  $('selectedVoice').textContent=$('ttsCharacter').selectedOptions[0]?.textContent||'声を選択';
  $('modeHint').textContent=$('ttsMode').value==='direct'?'音質優先は声の説明から直接読み上げます。文ごとに声が変わることがあります。':'声の固定優先は合成した見本を繰り返し使います。声を指定しない場合はエンジンに任せます。';
+ $('cpuHint').textContent='Windows版（スレッド自動） · PDD4 · '+($('ttsEngine').value==='cpu_fast'?'w384':'w768')+' · GPU不使用';
  $('cpuHint').hidden=!$('ttsEngine').value.startsWith('cpu_');
  $('ttsCustom').setCustomValidity('');$('ttsStyleCustom').setCustomValidity('');
  const gender=$('ttsGender').value,types=$('ttsPreset');

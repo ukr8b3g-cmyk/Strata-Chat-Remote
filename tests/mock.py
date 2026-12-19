@@ -29,6 +29,11 @@ def switch_request(host,key,command):
     return dict(accepted=True)
 
 app.switch_client.request=switch_request
+def mock_register(host,code,remember):
+    if code.replace(" ","")!="1"*12:raise ValueError("登録コードが違います。")
+    return "1"*32
+app.switch_client.register=mock_register
+app.switch_client.preview=lambda host:"1"*12
 
 class Fake(app.BaseHTTPRequestHandler):
     def log_message(self,*a): pass

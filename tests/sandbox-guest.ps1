@@ -52,8 +52,8 @@ function Check-Links([string]$Title='Strata Chat Remote') {
   $link=$shell.CreateShortcut($linkPath)
   if($link.TargetPath -ne $exe -or $link.WorkingDirectory -ne "$dir\app"){throw 'shortcut'}
  }
- if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.3'){throw 'Wrong package version'}
- Record-Test "PASS $Title v0.2.3 desktop + Start"
+ if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.4'){throw 'Wrong package version'}
+ Record-Test "PASS $Title v0.2.4 desktop + Start"
 }
 $url='http://127.0.0.1:49373'
 function Check-Chat {
@@ -111,7 +111,7 @@ function Test-ModelSwitch {
  Check-Links 'Strata Model Switch'
  for($i=0;$i -lt 70;$i++){
   $proc=Get-Process -Name StrataModelSwitch -ErrorAction SilentlyContinue
-  if($proc -and $proc.Path -eq $exe -and $proc.MainWindowTitle -like 'Strata Model Switch v2*' -and [GuestWindow]::IsWindowVisible($proc.MainWindowHandle)){break}
+  if($proc -and $proc.Path -eq $exe -and $proc.MainWindowTitle -like 'Strata Model Switch *' -and [GuestWindow]::IsWindowVisible($proc.MainWindowHandle)){break}
   Start-Sleep -Milliseconds 300
  }
  if($i -ge 70){throw 'Switch window unavailable'}
@@ -122,7 +122,7 @@ function Test-ModelSwitch {
   $stream.ReadTimeout=5000
   if((New-Object IO.StreamReader($stream)).ReadLine() -notmatch '^[0-9a-f]{32}$'){throw 'Switch greeting'}
  }finally{$client.Dispose()}
- Record-Test 'PASS visible Switch v2, local handshake'
+ Record-Test 'PASS visible Switch, local handshake'
  if(!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000)){throw 'Switch exit'}
 }
 if($Scenario -in 'baseline','reinstall'){Test-ModelSwitch}

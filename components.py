@@ -1,8 +1,9 @@
 """Optional downloads live outside the program directory. No installer accepts a URL from the UI."""
-import hashlib,json,os,subprocess,sys,threading,urllib.request,urllib.error,tarfile,time,http.client
+import ssl,hashlib,json,os,subprocess,sys,threading,urllib.request,urllib.error,time,http.client
 from pathlib import Path
 
 APP=Path(__file__).resolve().parent
+NATIVE=APP/'native'
 DATA=Path(os.environ['LOCALAPPDATA'])/'StrataChatRemote'
 ENG=DATA/'engines'
 MANIFEST=json.loads((APP/'models.json').read_text('utf8'))
@@ -38,11 +39,16 @@ def haas15_installed(dest):
 def ready(k):
     k=asr_pack(k)
     if k.startswith('haas15_') and not haas15_installed(engine(k)):return False
-    return is_shared(k) or ((engine(k)/'installed-v1').exists() and (engine(k)/('irodori-cpu' if k=='cpu' else 'packages')).exists() and
+    if k=='cpu':
+        row=MANIFEST['cpu'][0]
+        model=models()/'cpu'/row['file']
+        return ((engine(k)/'installed-v1').exists() and native_runtime() and (NATIVE/'irodori-cpu.exe').is_file()
+                and model.is_file() and model.stat().st_size==row['size'])
+    return is_shared(k) or ((engine(k)/'installed-v1').exists() and (engine(k)/'packages').exists() and
         all((models()/group/r['file']).is_file() and (models()/group/r['file']).stat().st_size==r['size']
             for group in PACKS[k] for r in MANIFEST[group]))
 def report():
-    return dict(**STATE,folder=str(models()),studio=str(shared() or ''),items={k:dict(ready=ready(k),shared=is_shared(k),
+    return dict(**STATE,nativeRuntime=native_runtime(),folder=str(models()),studio=str(shared() or ''),items={k:dict(ready=ready(k),shared=is_shared(k),
         mb=round(sum(r['size'] for group in PACKS[k] for r in MANIFEST[group])/1000000)) for k in PACKS})
 def digest(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -72,32 +78,54 @@ def _transfer(row,path):
         part.unlink()
     n=part.stat().st_size if part.exists() and size else 0
     req=urllib.request.Request(row['url'],headers={'Range':f'bytes={n}-'} if n else {})
-    with urllib.request.urlopen(req,timeout=90) as stream:
-        if not stream.url.startswith('https://'):raise ValueError('ダウンロード先を確認できません。')
-        if stream.status==200:n=0
-        elif stream.status!=206 or not stream.headers.get('Content-Range','').startswith(f'bytes {n}-'):raise ValueError('再開できません。')
-        with part.open('ab' if n else 'wb') as f:
-            while data:=stream.read(1024*1024):
-                n+=len(data);f.write(data)
-                STATE['message']=path.name+'  '+str(n//1000000)+' MB'+(' / '+str(size//1000000)+' MB' if size else '')
+    try:
+        response=urllib.request.urlopen(req,timeout=90)
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason,ssl.SSLCertVerificationError):raise
+        # Schannel can fetch missing intermediates on a clean Windows profile.
+        # Keep HTTPS verification and the same pinned SHA-256 check below.
+        curl=Path(os.environ['SystemRoot'])/'System32'/'curl.exe'
+        STATE['message']=path.name+' を Windows の証明書ストアで取得中…'
+        result=subprocess.run([str(curl),'-q','--proto','=https','--proto-redir','=https',
+                               '--fail','--location','--silent','--speed-limit','1','--speed-time','90',
+                               *(('--continue-at','-') if n else ()), '--output',str(part),row['url']],**FLAGS)
+        if result.returncode:raise ConnectionError('Windows download failed') from exc
+        n=part.stat().st_size
+    else:
+        with response as stream:
+            if not stream.url.startswith('https://'):raise ValueError('ダウンロード先を確認できません。')
+            if stream.status==200:n=0
+            elif stream.status!=206 or not stream.headers.get('Content-Range','').startswith(f'bytes {n}-'):raise ValueError('再開できません。')
+            with part.open('ab' if n else 'wb') as f:
+                while data:=stream.read(1024*1024):
+                    n+=len(data);f.write(data)
+                    STATE['message']=path.name+'  '+str(n//1000000)+' MB'+(' / '+str(size//1000000)+' MB' if size else '')
     if size and n<size:raise ConnectionError('short transfer')
     if digest(part)!=row['sha']:
         if not size or n>=size:part.unlink()
         raise ValueError('ファイルを検証できません。修復をお試しください。')
     part.replace(path)
 
-def wslpath(p):
-    return subprocess.check_output(['wsl.exe','-d','Ubuntu','--exec','wslpath','-u',str(p)],encoding='utf8',timeout=20,**FLAGS).strip()
+def native_runtime():
+    system=Path(os.environ['SystemRoot'])/'System32'
+    return all((system/dll).is_file() for dll in ('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'))
+
 def install_cpu(dest):
-    try: wslpath(dest)
-    except (OSError,subprocess.SubprocessError):raise ValueError('WSLのUbuntuを準備してから再試行してください。')
-    archive=dest/'cpu.tar.gz'
-    download(dict(url='https://github.com/nyosegawa/irodori-cpu/releases/download/v0.2.0/irodori-cpu-0.2.0-linux-x64.tar.gz',
-                  sha='8aed51f6419d0510b4c0e318039138c20f334a30371776168053483a963a049b'),archive)
-    with tarfile.open(archive) as tar:
-        for name in ['irodori-cpu','LICENSE']:
-            (dest/name).write_bytes(tar.extractfile('irodori-cpu-0.2.0-linux-x64/'+name).read())
-    subprocess.run(['wsl.exe','-d','Ubuntu','--exec','chmod','u+x',wslpath(dest/'irodori-cpu')],check=True,**FLAGS)
+    exe=NATIVE/'irodori-cpu.exe'
+    if not exe.is_file():
+        raise ValueError('Windows 音声エンジンがありません。Strata Chat を再インストールしてください。')
+    if not native_runtime():
+        STATE['message']='Microsoft Visual C++ x64 を準備中です。Windows の確認画面に従ってください。'
+        ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+        try:
+            subprocess.run([str(ps),'-NoProfile','-ExecutionPolicy','Bypass','-File',str(NATIVE/'Setup.ps1'),
+                            '-RuntimeOnly','-InstallRuntime'],check=True,timeout=900,**FLAGS)
+        except (OSError,subprocess.SubprocessError):
+            raise ValueError('Visual C++ x64 を追加できません。README の Microsoft 配布ページから導入してください。') from None
+    try:
+        subprocess.run([str(exe),'--version'],check=True,stdout=subprocess.DEVNULL,timeout=15,**FLAGS)
+    except (OSError,subprocess.SubprocessError):
+        raise ValueError('CPU 版を起動できません。Visual C++ x64 を修復してください。') from None
 
 def python():
     return Path(sys.executable).with_name('python.exe')
@@ -145,7 +173,7 @@ def install_packages(name,dest):
 def work(keys,remove):
     try:
         prepared=set()
-        for name in keys:
+        for name in sorted(keys,key=lambda k:k!='cpu'):
             dest=engine(name)
             if is_shared(name):continue
             if remove:

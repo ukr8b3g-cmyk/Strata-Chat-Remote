@@ -1,3 +1,5 @@
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using System;
 using System.IO;
 using System.Net;
@@ -26,7 +28,46 @@ class ModelSwitch {
 #endif
     static string Identity,Store;
     static DateTime expires;
-    static volatile byte[] invite;
+#if !TEST
+    static volatile X509Certificate2 cert;
+    static readonly object gate = new object();
+    static string Issue(){
+        using(var rsa=new RSACng(2048)){
+            var req=new CertificateRequest("CN=StrataModelSwitch",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            var c=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(6));
+            c=new X509Certificate2(c.Export(X509ContentType.Pfx));using(var hash=SHA256.Create()){
+                var bytes=hash.ComputeHash(c.RawData);
+                var digits=(BitConverter.ToUInt64(bytes,0)%1000000000000UL).ToString("D12");
+                lock(gate){cert=c;expires=DateTime.UtcNow.AddMinutes(5);}
+                return digits.Substring(0,4)+" "+digits.Substring(4,4)+" "+digits.Substring(8);
+            }
+        }
+    }
+    static void Register(NetworkStream stream,IPAddress ip){
+        X509Certificate2 c;
+        lock(gate){c=cert;if(c==null||DateTime.UtcNow>=expires)return;}
+        using(var tls=new SslStream(stream,true)){
+            tls.AuthenticateAsServer(c,false,System.Security.Authentication.SslProtocols.Tls12,false);
+            int registration=tls.ReadByte();if(registration!=1&&registration!=4)return;
+            lock(gate){if(c!=cert||DateTime.UtcNow>=expires)return;cert=null;}
+#if !PAIR_TEST
+            if(MessageBox.Show("接続元  "+ip+"\n\n上記のアドレスのPCから登録を申し込みましたか？\n心当たりがない場合は「いいえ」を選んでください。","Strata Chat の登録",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2,MessageBoxOptions.DefaultDesktopOnly)!=DialogResult.Yes)return;
+#endif
+            if(DateTime.UtcNow>=expires)return;
+            var next=Utf.GetBytes(RandomHex());
+            tls.Write(next,0,next.Length);tls.Flush();
+            if(tls.ReadByte()!=2)return;
+            lock(gate){
+                if(cert!=null||DateTime.UtcNow>=expires)return;
+                if(registration==4)File.Delete(Store);else File.WriteAllBytes(Store,ProtectedData.Protect(next,null,DataProtectionScope.CurrentUser));
+                Key=next;pairedAddress=ip.ToString();
+            }
+            tls.WriteByte(3);tls.Flush();
+        }
+    }
+#endif
+
+
     static string pairedAddress;
     static bool LocalIP(IPAddress ip){
         byte[] a=ip.GetAddressBytes();
@@ -60,7 +101,7 @@ class ModelSwitch {
 #endif
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer{MaxJsonLength=16777216};
     static readonly UTF8Encoding Utf=new UTF8Encoding(false);
-    static byte[] Key;
+    static volatile byte[] Key;
     static string RandomHex(){
         byte[] bytes=new byte[16];
         using(var rng=RandomNumberGenerator.Create())rng.GetBytes(bytes);
@@ -253,36 +294,18 @@ class ModelSwitch {
                 if(b==10)break;
                 line.Append((char)b);
             }
+#if !TEST
+            if(line.ToString()=="PAIR-TLS"){Register(stream,ip);return;}
+#endif
             string[] parts=line.ToString().Split(' ');
             if(parts.Length!=2)return;
             string msg="req:"+nonce+":"+parts[1];
             byte[] secret=Key;
-            bool fresh=false;
-            if(secret==null||!Equal(parts[0],Sign(msg,secret))){
-#if TEST
-                return;
-#else
-                secret=invite;
-                if(secret==null||DateTime.UtcNow>=expires||!Equal(parts[0],Sign(msg,secret))||parts[1]!="bGlzdA==")return;
-                fresh=true;
-#endif
-            }
+            if(secret==null||!Equal(parts[0],Sign(msg,secret)))return;
             object reply;
             try{reply=Run(Utf.GetString(Convert.FromBase64String(parts[1])));}
             catch(WebException){reply=new{error="Strataが応答しないか、操作を拒否しました。起動状態と処理中のリクエストを確認してください。"};}
             catch(Exception){reply=new{error="このStrataのモデル情報を確認できません。バージョンをご確認ください。"};}
-#if !TEST
-            if(fresh && invite==secret){
-                var map=Json.Deserialize<Dictionary<string,object>>(Json.Serialize(reply));
-                if(map.ContainsKey("models")){
-                    byte[] derived=Convert.FromBase64String(Sign("session:"+nonce,secret));
-                    byte[] next=Utf.GetBytes(BitConverter.ToString(derived,0,16).Replace("-","").ToLowerInvariant());
-                    File.WriteAllBytes(Store,ProtectedData.Protect(next,null,DataProtectionScope.CurrentUser));
-                    Key=next;invite=null;pairedAddress=ip.ToString();
-                    map["paired_now"]=true;reply=map;
-                }
-            }
-#endif
             string data=Convert.ToBase64String(Utf.GetBytes(Json.Serialize(reply)));
             writer.WriteLine(Sign("res:"+nonce+":"+data,secret)+" "+data);
         }
@@ -303,7 +326,7 @@ class ModelSwitch {
 #else
 #if PAIR_TEST
     static void Main(){
-        Store=Console.ReadLine();invite=Utf.GetBytes(Console.ReadLine());
+        Store=Console.ReadLine();Console.WriteLine(Issue());
         Identity=RandomHex();expires=DateTime.UtcNow.AddMinutes(5);
         var s=new TcpListener(IPAddress.Parse(Bind),Port);s.Start();
         new System.Threading.Thread(Discover){IsBackground=true}.Start();
@@ -312,6 +335,9 @@ class ModelSwitch {
 #else
     [STAThread] static void Main(string[] args){
         Application.EnableVisualStyles();
+        bool first;
+        using(var instance=new System.Threading.Mutex(true,@"Local\StrataModelSwitchRemoteDigits",out first)){
+        if(!first){MessageBox.Show("起動済みです。通知領域のアイコンをクリックしてください。");return;}
         try{
             string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"StrataModelSwitchRemote");
             Directory.CreateDirectory(dir);
@@ -328,25 +354,35 @@ class ModelSwitch {
             listener.Start();
             new System.Threading.Thread(()=>Listen(listener)){IsBackground=true}.Start();
             new System.Threading.Thread(Discover){IsBackground=true}.Start();
-            var form=new Form{Text="Strata Model Switch v2（アンロード対応）",ClientSize=new Size(500,355),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Yu Gothic UI",10)};
+            var form=new Form{Text="Strata Model Switch  •  リモート操作",ClientSize=new Size(570,538),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Yu Gothic UI",10)};
             var ips=new List<string>();
             foreach(var ip in Dns.GetHostAddresses(Dns.GetHostName()))if(LocalIP(ip)&&!IPAddress.IsLoopback(ip))ips.Add(ip.ToString());
-            var state=new Label{Left=18,Top=46,Width=468,Height=26};
-            var code=new TextBox{Left=18,Top=86,Width=460,ReadOnly=true,Font=new Font("Consolas",14)};
-            var renew=new Button{Text="コードを発行（5分間有効）",Left=18,Top=124,Width=218,Height=34};
-            var allow=new Button{Text="LAN通信を許可（管理者）",Left=246,Top=124,Width=230,Height=34};
+            var state=new Label{Left=18,Top=46,Width=535,Height=26};
+            var code=new TextBox{Left=18,Top=163,Width=241,ReadOnly=true,Font=new Font("Consolas",14)};
+            var renew=new Button{Text="登録コードを発行（5分間）",Left=288,Top=161,Width=218,Height=34};
+            var allow=new Button{Text="LAN通信を許可（管理者）",Left=316,Top=292,Width=233,Height=34};
+            var guide=new Label{Left=18,Top=76,Width=534,Height=83,Text="① このPCで「登録コードを発行」を押します。\r\n② メインPCの Strata Chat で「接続先」→「Strata のリモート操作」\r\n③ 「番号を表示」を押し、同じ番号なら登録します。入力は不要です。\r\n④ このPCに確認が出たら、接続元を確認して「はい」を押します。"};
+            var remaining=new Label{Left=18,Top=204,Width=535,Height=25};
+            form.Controls.AddRange(new Control[]{guide,remaining,
+                new Label{Left=18,Top=231,Width=535,Height=53,Text="5分で切れるのは未使用の番号だけです。保存すれば次回の登録は不要です。\r\nモデルを切り替えるときはこのアプリを起動しておいてください。"},
+                new Label{Left=18,Top=288,Width=296,Height=58,Text="別のPCから接続できない場合のみ →\r\n許可済みなら毎回押す必要はありません。"},
+                new Label{Left=18,Top=338,Width=535,Text="Strata の配信ポート（通常は変更不要）"}});
             allow.Click+=(s,e)=>Firewall();
-            renew.Click+=(s,e)=>{expires=DateTime.UtcNow.AddMinutes(5);invite=Utf.GetBytes(RandomHex());code.Text=Utf.GetString(invite);};
-            var local=new NumericUpDown{Left=125,Top=178,Width=92,Maximum=65535,Minimum=1,Value=HostPort};
-            var lan=new NumericUpDown{Left=330,Top=178,Width=92,Maximum=65535,Minimum=1,Value=SharePort};
+            renew.Click+=(s,e)=>{try{code.Text=Issue();}catch(Exception error){MessageBox.Show(error.Message);}};
+            var local=new NumericUpDown{Left=125,Top=363,Width=92,Maximum=65535,Minimum=1,Value=HostPort};
+            var lan=new NumericUpDown{Left=330,Top=363,Width=92,Maximum=65535,Minimum=1,Value=SharePort};
             EventHandler save=(s,e)=>{HostPort=(int)local.Value;SharePort=(int)lan.Value;File.WriteAllLines(settings,new[]{HostPort.ToString(),SharePort.ToString()});};
             local.ValueChanged+=save;lan.ValueChanged+=save;
-            var native=new Label{Left=18,Top=218,Width=460,Text="Strata を確認中…"};
+            var native=new Label{Left=18,Top=399,Width=460,Text="Strata を確認中…"};
             var timer=new Timer{Interval=1000};
             int tick=0;bool checking=false;
             timer.Tick+=(s,e)=>{
-                if(invite==null||DateTime.UtcNow>=expires)code.Clear();
-                state.Text=Key==null?"未登録 · コードをメインPCのモデル選択画面に入力してください":"登録済み "+pairedAddress+" · 再登録すると以前の端末は解除されます";
+                int seconds=(int)Math.Ceiling((expires-DateTime.UtcNow).TotalSeconds);
+                if(cert==null||seconds<=0){
+                    code.Clear();
+                    remaining.Text=cert!=null?"期限切れです。登録が必要なら再発行してください。":"";
+                }else remaining.Text=String.Format("登録期限まで {0}:{1:00}　　1回限り・他人に伝えないでください",seconds/60,seconds%60);
+                state.Text=Key==null?"未登録　｜　Strata のモデル切り替え専用です。LM Studio には不要です。":"登録済み "+pairedAddress+(File.Exists(Store)?"　保存済み・再登録は不要です。":"　今回のみ・終了後は再登録してください。")+"";
                 if(tick++%10==0&&!checking){
                     checking=true;
                     System.Threading.Tasks.Task.Run(()=>{
@@ -358,9 +394,9 @@ class ModelSwitch {
                 }
             };
             timer.Start();
-            form.Controls.AddRange(new Control[]{new Label{Left=18,Top=14,Width=462,Text="LAN  "+String.Join("  /  ",ips),AutoEllipsis=true},state,code,renew,allow,local,lan,native,new Label{Left=18,Top=179,Width=100,Text="ローカルポート"},new Label{Left=241,Top=179,Width=84,Text="共有ポート"}});
+            form.Controls.AddRange(new Control[]{new Label{Left=18,Top=14,Width=534,Text="LAN  "+String.Join("  /  ",ips),AutoEllipsis=true},state,code,renew,allow,local,lan,native,new Label{Left=18,Top=364,Width=100,Text="ローカルポート"},new Label{Left=241,Top=364,Width=84,Text="共有ポート"}});
             const string run=@"Software\Microsoft\Windows\CurrentVersion\Run", name="StrataModelSwitchRemote";
-            var auto=new CheckBox{Left=18,Top=255,Width=400,Text="Windowsへのサインイン時に自動起動する"};
+            var auto=new CheckBox{Left=18,Top=434,Width=400,Text="Windowsへのサインイン時に自動起動する"};
             using(var k=Registry.CurrentUser.OpenSubKey(run))auto.Checked=k!=null&&String.Equals(k.GetValue(name) as string,"\""+Application.ExecutablePath+"\" /tray",StringComparison.OrdinalIgnoreCase);
             auto.CheckedChanged+=(s,e)=>{
                 using(var k=Registry.CurrentUser.CreateSubKey(run)){
@@ -368,9 +404,9 @@ class ModelSwitch {
                     else k.DeleteValue(name,false);
                 }
             };
-            var hide=new Button{Left=18,Top=301,Width=190,Height=30,Text="通知領域に格納"};
+            var hide=new Button{Left=18,Top=480,Width=190,Height=30,Text="通知領域に格納"};
             hide.Click+=(s,e)=>form.Hide();
-            var exit=new Button{Left=310,Top=301,Width=110,Height=30,Text="終了"};
+            var exit=new Button{Left=310,Top=480,Width=110,Height=30,Text="終了"};
             exit.Click+=(s,e)=>form.Close();
             form.Controls.AddRange(new Control[]{auto,hide,exit});
             using(var tray=new NotifyIcon{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text=form.Text,Visible=true}){
@@ -383,6 +419,7 @@ class ModelSwitch {
                 "ポート "+Port+" はすでに使用中です。更新版を起動済みの場合は、この画面を閉じてください。Strata Chat のモデル画面で接続状態を確認できます。":
                 "補助アプリの待ち受けを開始できません。\\n"+e.Message,"Strata モデル切り替え");
         }catch(Exception e){MessageBox.Show(e.Message,"Strata モデル切り替え");}
+        }
     }
 #endif
 #endif

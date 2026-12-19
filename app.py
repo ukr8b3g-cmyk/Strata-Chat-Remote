@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "StrataChatRemote"
 HOST = "127.0.0.1"
+session_pair = None
 PORT = 49373
 LOCK = threading.Lock()
 active = {}
@@ -79,7 +80,11 @@ def init():
 
 def config():
     with db() as c:
-        return c.execute("SELECT port,secret,host,pair FROM config WHERE id=1").fetchone()
+        port,secret,host,pair=c.execute("SELECT port,secret,host,pair FROM config WHERE id=1").fetchone()
+        temp=session_pair
+        if temp and temp[:3]==(DATA,host,port):
+            pair=temp[3]
+        return port,secret,host,pair
 
 
 def error_status(status):
@@ -233,7 +238,7 @@ def verify(args):
     if args.get("save"):
         with db() as c:
             if name != "strata":
-                c.execute("INSERT OR REPLACE INTO lm_endpoints VALUES(?,?,?,?)",
+                c.execute("INSERT OR REPLACE INTO lm_endpoints(name,host,port,secret) VALUES(?,?,?,?)",
                           (name, data["host"], data["port"], protect(key) if key else ""))
             c.execute("UPDATE connection_choice SET name=? WHERE id=1", (name,))
         data["profiles"] = profiles()
@@ -241,6 +246,7 @@ def verify(args):
 
 
 def verify_strata(args):
+    global session_pair
     old, secret, old_host, pair = config()
     host, port = network.endpoint(args.get("host",old_host),args.get("port",old))
     key = args.get("key", "").strip()
@@ -258,7 +264,7 @@ def verify_strata(args):
         try:
             models = loaded_models(rows)
         except ValueError:
-            if not args.get("allowEmpty") and not (pair and (host,port)==(old_host,old)):
+            if not (args.get("allowEmpty") or args.get("save")) and not (pair and (host,port)==(old_host,old)):
                 raise
             models = []
         contexts = {row["id"]: row["context_length"] for row in rows
@@ -266,6 +272,7 @@ def verify_strata(args):
                     and row["context_length"] > 0}
         if args.get("save"):
             with db() as c:
+                if (host,port)!=(old_host,old):session_pair=None
                 c.execute("UPDATE config SET port=?,secret=?,pair=CASE WHEN host=? AND port=? THEN pair ELSE '' END,host=? WHERE id=1", (port, protect(key),host,port,host))
         preferred = args.get("model")
         return {"host":host,"paired":bool(pair and (host,port)==(old_host,old)),"port": port, "model": preferred if preferred in models else (models[0] if models else ""), "models": models, "contexts": contexts}
@@ -276,6 +283,16 @@ def verify_strata(args):
     finally:
         if client is not None:
             client.close()
+
+
+def save_switch(host,port,key,remember):
+    global session_pair
+    encrypted=protect(key)
+    with db() as c:
+        changed=c.execute("UPDATE config SET pair=? WHERE host=? AND port=?", (encrypted if remember else "",host,port))
+        if not changed.rowcount:
+            raise ValueError("接続先が変更されました。もう一度登録してください。")
+    session_pair=None if remember else (DATA,host,port,encrypted)
 
 
 def strata_control(command="list"):
@@ -712,6 +729,7 @@ def restore_history(data):
 
 
 def dispatch(route, args):
+    global session_pair
     if route in ("/voice-export","/voice-import","/voice-cache"):
         return voice_bank.handle(route,args)
     if route == "/resources":
@@ -729,41 +747,44 @@ def dispatch(route, args):
 
     if route == "/diagnostics":
         import importlib.util
-        try:
-            output=subprocess.check_output(["wsl.exe","-l","-q"],timeout=5,creationflags=subprocess.CREATE_NO_WINDOW)
-            ubuntu="Ubuntu" in output.replace(b"\x00",b"").decode("utf8","ignore").splitlines()
-        except (OSError,subprocess.SubprocessError):ubuntu=False
-        return dict(ubuntu=ubuntu,pdf=bool(importlib.util.find_spec("pypdf")))
-    if route == "/wsl-install":
-        exe=Path(os.environ["SystemRoot"])/"System32"/"wsl.exe"
-        if ct.windll.shell32.ShellExecuteW(None,"runas",str(exe),"--install -d Ubuntu",None,1)<=32:
-            raise ValueError("WSL のセットアップを開始できませんでした。")
-        return {}
+        return dict(nativeRuntime=components.native_runtime(),pdf=bool(importlib.util.find_spec("pypdf")))
     if route == "/model-action":
         return manage_models(args)
     if route == "/discover":
         return {"servers":network.discover()}
     if route.startswith("/components"):
         return components.dispatch(route,args,DATA,local_tts,media)
+    if route in ("/switch-preview", "/switch-register"):
+        port, secret, host, pair = config()
+        if not secret or (args.get("host"),args.get("port")) != (host,port):
+            raise ValueError("接続設定で Strata のアドレスと APIキーを確認して保存してください。")
+        if route == "/switch-preview":
+            return {"number":switch_client.preview(host)}
+        remember = args.get("remember") is True
+        key = switch_client.register(host,args.get("number"),remember)
+        save_switch(host,port,key,remember)
+        return {"paired":True}
     if route.startswith("/switch-"):
         if active_endpoint() != "strata":
             raise ValueError("Strataに接続してから操作してください。")
         port, secret, host, pair = config()
     if route == "/switch-forget":
+        session_pair=None
         with db() as c: c.execute("UPDATE config SET pair='' WHERE id=1")
         return {}
     if route == "/switch-load":
         return manage_models(dict(args,action="load",endpoint="strata",port=port,model=args["id"].split("/")[-1],exclusive=True))
     if route == "/switch-list":
-        key = args.get("key", "").strip().lower()
-        if not key and pair:
-            key = protect(pair, True)
-        command = "list"
-        result = switch_client.request(host, key, command)
-        if route == "/switch-list" and args.get("key"):
-            with db() as c:
-                c.execute("UPDATE config SET pair=? WHERE host=? AND port=?", (protect(result.pop("session_key",key)),host,port))
-        return result
+        code=args.get("key","").strip()
+        if code:
+            remember=args.get("remember") is True
+            key=switch_client.register(host,code,remember)
+            save_switch(host,port,key,remember)
+        elif pair:
+            key=protect(pair,True)
+        else:
+            raise ValueError("補助アプリで登録コードを発行してください。")
+        return switch_client.request(host,key,"list")
     if route == "/voice-window":
         # An active microphone can keep Edge reporting a visible document.
         # Wait on the desktop thread's event rather than polling every frame.
@@ -849,6 +870,7 @@ def dispatch(route, args):
         endpoint(name)
         with db() as c:
             if name == "strata":
+                session_pair=None
                 c.execute("UPDATE config SET secret='',pair='' WHERE id=1")
             else:
                 c.execute("UPDATE lm_endpoints SET secret='' WHERE name=?", (name,))

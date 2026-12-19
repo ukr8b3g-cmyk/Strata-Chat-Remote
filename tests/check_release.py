@@ -4,9 +4,10 @@ from zipfile import ZipFile
 import sys, hashlib, re
 
 root=Path(sys.argv[1])
-for line in Path('dist/SHA256SUMS.txt').read_text('ascii').splitlines():
+dist=Path(sys.argv[2]) if len(sys.argv)>2 else Path('dist')
+for line in (dist/'SHA256SUMS.txt').read_text('ascii').splitlines():
     sha,filename=line.split()
-    assert hashlib.sha256(Path('dist',filename).read_bytes()).hexdigest().upper()==sha,filename
+    assert hashlib.sha256((dist/filename).read_bytes()).hexdigest().upper()==sha,filename
 for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
     app=root/name
     with ZipFile('build/'+archive+'.zip') as z:
@@ -30,7 +31,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             assert 'pet-white.png' not in paths
             assert {p for p in paths if p.endswith(('.mp3','.flac'))}=={'voices/miu.mp3'}
             assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
-            for asset in ['haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','avatar-full.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
+            for asset in ['native/irodori-cpu.exe','native/Setup.ps1','native/voices.json','native/LICENSE','native/NOTICE.md','native/UNICODE-LICENSE.txt','haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','avatar-full.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
                 assert z.read(asset)==Path(asset).read_bytes()
         assert {p for p in paths if p.lower().endswith('.wav')}==voices
         assert len({hashlib.sha256(z.read(p)).digest() for p in voices})==len(voices)
@@ -42,6 +43,9 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             if path in voices:
                 assert original==Path(path).read_bytes() and original[:4]==b'RIFF'
                 continue
+            if path in {'native/'+Path(v).stem+'.voice.gguf' for v in voices}:
+                assert original[:4]==b'GGUF' and len(original)<100000
+                continue
             assert not path.lower().endswith(('.wav','.key','.sqlite3','.gguf','.safetensors','.log','.dat','.pth','.pyc')),path
             assert not path.startswith(('tests/','build/','dist/')),path
             if not path.startswith(('runtime/','wheels/')):
@@ -51,7 +55,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
                 for payload in (original,original.replace(b'\x00',b'')):
                     assert not re.search(rb'192\.168\.0\.(?!0/16\b)\d+\b',payload),path
         screens={p for p in paths if p.startswith('docs/images/')}
-        assert len(screens)==15 and {'docs/images/title.png','docs/images/model-quick.png','docs/images/settings-search.png','docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
+        assert len(screens)==19 and {'docs/images/title.png','docs/images/model-quick.png','docs/images/settings-search.png','docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
         for image in screens:
             assert z.read(image)==Path(image).read_bytes(),image
         assert '## インストール' in z.read('README.md').decode()

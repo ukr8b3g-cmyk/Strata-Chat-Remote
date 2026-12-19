@@ -15,6 +15,7 @@ Strata Chat Remote と Strata Model Switch の独自コードには [MIT ライ�
 
 | ソフトウェア | ライセンスと同梱場所 |
 |---|---|
+| [irodori-cpu v0.2.0](https://github.com/nyosegawa/irodori-cpu/tree/v0.2.0) の [Windows x64 移植版 v0.1.0](https://github.com/ukr8b3g-cmyk/irodori-cpu-windows/tree/v0.1.0)（メインアプリのみ） | Apache-2.0。ファイル読み込み、CPU 判定、スレッド制御、CLI を変更。詳細とライセンスは native/NOTICE.md、native/LICENSE、native/UNICODE-LICENSE.txt |
 | [Irodori-TTS](https://github.com/Aratako/Irodori-TTS) | MIT、`gpu/LICENSE`。PDD 対応、保存場所、音声入出力、透かしモデルの読み込みを本アプリ向けに調整 |
 | [DACVAE](https://github.com/facebookresearch/dacvae) | Apache-2.0、`gpu/dacvae/LICENSE` |
 | [SilentCipher](https://github.com/sony/silentcipher) | MIT、`gpu/silentcipher/LICENSE` |
@@ -30,9 +31,9 @@ Windows 用 Python バイナリ内の Microsoft 再頒布可能コードにつ�
 
 ## 必要に応じて別途取得するもの
 
-音声機能の追加時に選んだモデルと実行環境だけを取得します。モデルファイルの取得元とハッシュは `models.json`、ライブラリの指定は `gpu.txt`、`haas15.txt`、`haas.txt`、`whisper.txt`、CPU 実行環境は `components.py` に記載しています。
+音声機能の追加時に選んだモデルと実行環境だけを取得します。モデルファイルの取得元とハッシュは `models.json`、ライブラリの指定は `gpu.txt`、`haas15.txt`、`haas.txt`、`whisper.txt`、CPU 実行環境は `native/` に記載しています。
 
-- [irodori-cpu v0.2.0](https://github.com/nyosegawa/irodori-cpu/releases/tag/v0.2.0) と上記の GGUF。CPU と GPU の透かし処理は異なり、CPU 版には GPU 版と同じ透かし処理はありません。
+- 上記の GGUF（MIT）と、必要な場合の Microsoft Visual C++ x64 再頒布可能パッケージ。CPU と GPU の透かし処理は異なり、CPU 版には GPU 版と同じ透かし処理はありません。
 - [DeNA PDD 4step](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-4step)、[PDD 2step](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step)、[Semantic DACVAE](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim)、[SilentCipher モデル](https://huggingface.co/Sony/SilentCipher)。GPU 版では透かし処理を維持しています。
 - [Haas-ja v1.5 GGUF](https://huggingface.co/Holy-fox/haas-ja-v1.5-GGUF)（Apache-2.0）の Q8_0 または Q4_K。モデルはインストーラーに含みません。
 - 上記の Haas-ja v1.0 モデル、[faster-whisper-base](https://huggingface.co/Systran/faster-whisper-base)、各依存ライブラリ。各配布元の条件が適用されます。

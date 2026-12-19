@@ -36,6 +36,22 @@ class Downloads(unittest.TestCase):
         with self.assertRaises(ValueError):c.download(self.row,self.target)
         self.assertEqual(self.target.read_bytes(),b'original')
 
+    def test_windows_certificate_download_still_checks_hash(self):
+        error=urllib.error.URLError(c.ssl.SSLCertVerificationError())
+        for data in (b'bad123', b'abc123'):
+            def transfer(args, **kwargs):
+                self.assertIn('--proto-redir', args)
+                self.assertNotIn('--insecure', args)
+                Path(args[args.index('--output')+1]).write_bytes(data)
+                return c.subprocess.CompletedProcess(args,0)
+            with patch.object(c.urllib.request,'urlopen',side_effect=error),patch.object(c.subprocess,'run',side_effect=transfer):
+                if data==b'bad123':
+                    with self.assertRaises(ValueError):c.download(self.row,self.target)
+                    self.assertFalse(self.target.exists())
+                else:
+                    c.download(self.row,self.target)
+                    self.assertEqual(self.target.read_bytes(),data)
+
     def test_import_environment(self):
         with patch.object(c,'DATA',self.root),patch.object(c.subprocess,'run') as call:
             c.install_packages('pdd4',self.root)

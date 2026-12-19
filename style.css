@@ -168,7 +168,7 @@ footer{padding:6px 10px}
 }
 @media(max-width:370px){.bar{gap:0;flex-wrap:wrap}}
 
-#picker,#settings{width:min(560px,94%)}
+#picker{width:min(560px,94%)}
 #modelId{overflow-wrap:anywhere;color:var(--dim)}
 #settings[open],#params{display:flex;flex-direction:column;min-height:0}
 #settings[open]{max-height:90dvh}
@@ -197,7 +197,18 @@ footer{padding:6px 10px}
 #pictureHint:empty,#draftHint:empty{display:none}
 #draftPanel label{margin-right:10px}
 #loadInstalled,#pairButton{background:var(--tint);color:var(--accent)}
-#pairCode{margin:6px 0}
+#switchSetup,#remoteSetup,#matchBox,#remoteReady{display:grid;gap:10px}
+#switchSetup,#matchBox{background:var(--side);border:1px solid var(--line);border-radius:11px;padding:12px}
+#switchSetup button,#retryRemote{border:1px solid var(--line);color:var(--accent);justify-content:center}
+#remoteDialog .primary,#enableRemote{background:var(--accent);color:var(--side);min-height:40px;font-weight:700;justify-content:center}
+#remoteDialog b,#remoteTarget{color:var(--ink)}
+#remoteDialog small,#switchHint{color:var(--dim);line-height:1.6}
+#remoteDialog p{margin:0;overflow-wrap:anywhere}
+#comparison{color:var(--accent);text-align:center;font:700 clamp(20px,6vw,30px) Consolas,monospace;white-space:nowrap}
+#registrationStatus:empty{display:none}
+#remoteDialog .title{position:sticky;top:0;background:var(--card)}
+#remoteDialog{max-height:94dvh;overflow:auto}
+#remoteDialog [hidden],#switchSetup[hidden]{display:none}
 #installedPanel .row{flex-wrap:wrap;justify-content:space-between}
 
 #params .grid select{display:block;width:100%;margin:5px 0;padding:8px 6px}
@@ -527,3 +538,22 @@ header>#prefs{flex:none;white-space:nowrap}
 }
 
 header .dropText{grid-template-columns:minmax(0,1fr)}
+
+/* Voice controls stay reachable while the optional settings scroll. */
+#voiceTalkRow:empty{display:none}
+#talkStrip{position:sticky;top:-8px;background:var(--side);z-index:1;padding:3px 0}
+#talkStrip #voiceTalkState{order:0;flex:0 1 auto;max-width:25%;text-align:left}
+#talkStrip select,#talkStrip button{margin:0;min-height:32px;white-space:nowrap}
+#talkStrip #talkVoice{width:auto;max-width:min(220px,100%);overflow:hidden;text-overflow:ellipsis}
+#talkStrip #talkRate{width:auto}
+#talkStrip #voiceTalk{color:var(--accent);outline:1px solid currentColor}
+#talkDetails:after{content:' ▾'}
+#talkDetails[aria-expanded=true]:after{content:' ▴'}
+#talkDetails[aria-expanded=true]{color:var(--accent)}
+#talkOptions{margin-top:5px;padding-top:8px;border-top:1px solid var(--line)}
+#talkOptions .row{justify-content:flex-start}
+#talkAction:has(#talkDraft:empty):has(#talkCommit:disabled){display:none}
+#talkAction:not(:has(#talkCommit:disabled)){margin-top:5px}
+#talkStrip #voiceWave{width:50px;min-width:36px;flex:1 1 40px}
+#talkStrip #voiceTalkState:not([hidden]){flex-basis:auto}
+@media(max-width:820px){#talkStrip{position:static}#talkStrip #voiceTalkState{max-width:100%}}

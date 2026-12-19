@@ -212,9 +212,9 @@ def _ensure_worker(backend):
     _close_worker()
     base=components.APP
     if cpu:
-        command=["wsl.exe","-d","Ubuntu","--exec","python3","-B","-X","utf8","cpu_voice.py",
-                 components.wslpath(components.engine("cpu")/"irodori-cpu"),
-                 components.wslpath(components.models()/"cpu"/components.MANIFEST["cpu"][0]["file"]),
+        command=[str(components.python()),"-B","-X","utf8","cpu_voice.py",
+                 str(components.NATIVE/"irodori-cpu.exe"),
+                 str(components.models()/"cpu"/components.MANIFEST["cpu"][0]["file"]),
                  "w384-48k" if backend=="cpu_fast" else "w768-48k"]
     else:
         studio=runtime=="studio"
@@ -282,7 +282,7 @@ class SegmentFailure(ValueError):
 
 
 def _generate_segment(proc, replies, job):
-    # Send the reference only on a worker/voice change. The WSL process
+    # Send the reference only on a worker/voice change. The CPU worker
     # keeps one copy in case its child engine needs to restart.
     user_ref = job.get("speaker") if proc.cpu_voice and str(job.get("speaker")).startswith("user-") else None
     if user_ref and user_ref != getattr(proc, "user_ref", None):
@@ -535,7 +535,7 @@ def read(args, emit):
                 requested = backend
                 proc, replies = _ensure_worker(backend)
             except OSError as exc:
-                raise ValueError("音声エンジンを起動できません。CPU版にはWSLのUbuntuが必要です。" if cpu else "GPU版を起動できません。") from exc
+                raise ValueError("音声エンジンを起動できません。CPUのモデルと Visual C++ x64 を確認してください。" if cpu else "GPU版を起動できません。") from exc
         manual = not args.get("preview")
         first = True
 
