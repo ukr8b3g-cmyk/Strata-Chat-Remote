@@ -6,6 +6,8 @@
 
 [Windows 版をダウンロード（StrataChat-Setup.exe）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest/download/StrataChat-Setup.exe)　｜　[リリース情報・SHA256](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest)
 
+**[▶ 動画で見る｜自分のPCでAIと声で話そう！ Strata Chat Remote の始め方](https://youtu.be/7a-LQjjEz8w)**（日本語・15分08秒・v0.2.6）　ミューとヒナの会話デモから始まり、PC 1台での導入手順、音声設定、サブPCへの接続まで紹介します。
+
 **[▶ 15人の声をブラウザーで試聴する](https://ukr8b3g-cmyk.github.io/Strata-Chat-Remote/)**　名前を選んで各3〜5秒、または全員まとめて1分02秒。ダウンロードは不要です。
 
 **LM Studio をお使いの方へ**　すでに会話モデルがあれば、そのまま使えます。初めての方は [LM Studio](https://lmstudio.ai/) の「Model Search」で [LFM3 1.7B（AtomicChat の Uncensored 版）](https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF/blob/main/LFM3-1.7B-Uncensored-AD-Q6_K.gguf) や [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/main/Qwen3.5-2B-Q4_K_S.gguf) などから **1つだけ** 選び、モデルを動かす PC にダウンロードしてください。
