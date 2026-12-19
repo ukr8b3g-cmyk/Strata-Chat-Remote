@@ -30,7 +30,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             assert 'pet-white.png' not in paths
             assert {p for p in paths if p.endswith(('.mp3','.flac'))}=={'voices/miu.mp3'}
             assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
-            for asset in ['haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
+            for asset in ['haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','avatar-full.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','index.html','style.css']:
                 assert z.read(asset)==Path(asset).read_bytes()
         assert {p for p in paths if p.lower().endswith('.wav')}==voices
         assert len({hashlib.sha256(z.read(p)).digest() for p in voices})==len(voices)

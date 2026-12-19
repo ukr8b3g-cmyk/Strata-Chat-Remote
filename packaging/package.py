@@ -3,7 +3,7 @@ import zipfile,hashlib
 voice_files={Path('voices',name+'.wav') for name in 'little maid nanoda kind osaka hakata ai butler gent rin emma kei nobunaga yui'.split()}
 def make(name,paths):
     with zipfile.ZipFile('build/'+name+'.zip','w',zipfile.ZIP_DEFLATED) as z:
-        z.writestr("remote-package.txt","Strata Chat Remote 0.2.2\n")
+        z.writestr("remote-package.txt","Strata Chat Remote 0.2.3\n")
         for p in sorted(set(paths)):
             if not p.is_file() or "__pycache__" in p.parts:continue
             if p.parts[0]=="wheels" and not p.name.startswith(("argbind-0.3.9-","randomname-0.2.1-")):continue
@@ -11,7 +11,7 @@ def make(name,paths):
             name=p.relative_to("build/bundle") if p.is_relative_to("build/bundle") else p.relative_to("build") if p.parts[0]=="build" else p
             if p not in voice_files and p.suffix.lower() in ['.wav','.key','.sqlite3','.gguf','.safetensors','.log','.dat','.pth','.pyc']:raise ValueError(str(p))
             z.write(p,name)
-paths=[Path(x) for x in """app.py app.js studio.js reference.js studio.css avatar.png avatar-gestures.png voice_bank.py acting.js index.html voice_talk.js voice_mic.js media.js media.py haas_gguf.py haas15.txt haas15/speech.dll haas15/speech-vulkan.dll haas15/speech-LICENSE haas15/ggml-LICENSE setup.js characters.js extras.js style.css StrataChat.ico logo.svg network.py components.py switch_client.py web_lookup.py local_tts.py cpu_voice.py tts_worker.py desktop.py pet.py pet-beret.png gpu.txt haas.txt whisper.txt models.json build/StrataChat.exe LICENSE THIRD_PARTY.md README.md README.ja.md""".split()]
+paths=[Path(x) for x in """app.py app.js studio.js reference.js studio.css avatar.png avatar-gestures.png avatar-full.png voice_bank.py acting.js index.html voice_talk.js voice_mic.js media.js media.py haas_gguf.py haas15.txt haas15/speech.dll haas15/speech-vulkan.dll haas15/speech-LICENSE haas15/ggml-LICENSE setup.js characters.js extras.js style.css StrataChat.ico logo.svg network.py components.py switch_client.py web_lookup.py local_tts.py cpu_voice.py tts_worker.py desktop.py pet.py pet-beret.png gpu.txt haas.txt whisper.txt models.json build/StrataChat.exe LICENSE THIRD_PARTY.md README.md README.ja.md""".split()]
 screens=[Path('docs/images', x+'.png') for x in ('title','model-quick','settings-search','chat-home','chat-connection','chat-voices','model-load','model-defaults','asr-defaults','lm-models','lm-menu','lm-local','lm-settings','strata-server','strata-model')]
 paths.extend(screens)
 paths.extend(voice_files)

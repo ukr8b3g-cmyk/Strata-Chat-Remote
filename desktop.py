@@ -6,7 +6,6 @@ import sys
 import winreg
 from pathlib import Path
 import threading
-from pet import Pet
 import time
 
 u, shell = c.windll.user32, c.windll.shell32
@@ -110,7 +109,6 @@ class Desktop:
         self.open_window = None
         self.opening_until = 0
         self.proc = callback(self.handle)
-        self.pet = Pet(self, callback)
         threading.Thread(target=self.loop, daemon=True).start()
 
     def start(self, opener):
@@ -254,7 +252,6 @@ class Desktop:
         self.manager = u.CreateWindowExW(0, CLASS, CLASS, 0, 0, 0, 0, 0, None, None, instance, None)
         icon = u.LoadImageW(None, self.icon, 1, 16, 16, 0x10)
         self.nid = Icon(c.sizeof(Icon), self.manager, 1, 7, 0x8020, icon, 'Strata Chat Remote を開く')
-        self.pet.register(Class, instance, CLASS + 'Pet')
         self.ready.set()
         msg = w.MSG()
         while True:
@@ -269,8 +266,7 @@ class Desktop:
                         self.minimized.set()
                     else:
                         self.minimized.clear()
-                self.pet.tick()
             except OSError:
                 pass
-            u.MsgWaitForMultipleObjects(0, None, False, 50 if self.pet.last else 200, 0x4ff)
+            u.MsgWaitForMultipleObjects(0, None, False, 200, 0x4ff)
 

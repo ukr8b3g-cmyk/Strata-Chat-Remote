@@ -49,9 +49,11 @@ async function api(path,args) {
  return data;
 }
 const standardJP='原則として日本語で自然に答え、指定があればその言語を使う。外国語、固有名詞、製品名は適切な原表記を保つ。音声入力の誤変換・言い直し・省略は会話の流れから意図を推測し、明らかなら指摘せず補う。意味や重要な操作が変わり得る場合だけ短く確認する。数値・単位・コード・URL・ファイル名を勝手に変えない。途中で途切れた発話は決めつけず続きを促す。質問に直接答え、簡単な話は短く、複雑な話は整理する。毎回の挨拶や復唱を避ける。事実、推測、未確認を区別し、届いた検索結果を活用する。実行していない操作や検索を報告しない。以前の声や方言を引き継がず現在の指定に従う。';
-const defaults={...acting.defaults,earlySpeech:true,autoReadText:false,readMode:'auto',avatarWhen:'talk',avatarSize:111,avatarTop:true,avatarMinimized:true,backgroundTalk:false,talkPace:'1500',gapSeconds:1.5,talkMode:'interrupt',textMode:'queue',holdVoice:true,modelPrefs:true,exclusive:true,samplingAuto:true,topK:0,monitor:false,summarize:false,keyNew:'N',keyTalk:'V',surface:'',accent:'',ttsCharacter:'miu',ttsEnding:'',ttsTone:true,ttsGender:'auto',ttsDialect:'auto',ttsAccent:'auto',voicePet:'plush',userName:'',ttsPersonality:'',ttsEngine:'cpu_balance',ttsMode:'fixed',ttsPreset:'character',ttsCustom:'',ttsStyle:'character',ttsStyleCustom:'',ttsRate:1,ttsPurgeEnabled:true,ttsPurgeSeconds:30,voiceEngine:'haas15_q4',transcriptMode:'verbatim',boostTerms:false,voiceTerms:'コーデックス → Codex\nコデックス → Codex\nストラタ → Strata\nコンフィユーアイ → ComfyUI\nコンフィーユーアイ → ComfyUI\nフォージ → Forge',webDefault:'off',system:standardJP,temp:0.7,top:0.9,limit:0,startup:'remember',tray:true,closeTray:true,turns:-1,fontSize:0,wide:false,showStats:true,expandThought:false,autoName:true,light:false,ctrl:false,effort:'none'};
+const defaults={...acting.defaults,earlySpeech:true,autoReadText:false,readMode:'auto',avatarWhen:'talk',avatarSize:131,avatarStyle:"small",fullSize:320,backgroundTalk:false,talkPace:'1500',gapSeconds:1.5,talkMode:'interrupt',textMode:'queue',holdVoice:true,modelPrefs:true,exclusive:true,samplingAuto:true,topK:0,monitor:false,summarize:false,keyNew:'N',keyTalk:'V',surface:'',accent:'',ttsCharacter:'miu',ttsEnding:'',ttsTone:true,ttsGender:'auto',ttsDialect:'auto',ttsAccent:'auto',voicePet:'plush',userName:'',ttsPersonality:'',ttsEngine:'cpu_balance',ttsMode:'fixed',ttsPreset:'character',ttsCustom:'',ttsStyle:'character',ttsStyleCustom:'',ttsRate:1,ttsPurgeEnabled:true,ttsPurgeSeconds:30,voiceEngine:'haas15_q4',transcriptMode:'verbatim',boostTerms:false,voiceTerms:'コーデックス → Codex\nコデックス → Codex\nストラタ → Strata\nコンフィユーアイ → ComfyUI\nコンフィーユーアイ → ComfyUI\nフォージ → Forge',webDefault:'off',system:standardJP,temp:0.7,top:0.9,limit:0,startup:'remember',tray:true,closeTray:true,turns:-1,fontSize:0,wide:false,showStats:true,expandThought:false,autoName:true,light:false,ctrl:false,effort:'none'};
 const savedPrefs=JSON.parse(localStorage.getItem('prefs')||'{}');
 let opts={...defaults,...savedPrefs};
+opts.avatarSize=Number.isInteger(opts.avatarSize)?Math.max(72,Math.min(300,opts.avatarSize)):defaults.avatarSize;
+if(opts.avatarStyle!=='full')opts.avatarStyle='small';
 if(!('samplingAuto' in savedPrefs)){
  opts.modelPrefs=true;
  opts.samplingAuto=opts.temp===defaults.temp&&opts.top===defaults.top;
@@ -131,7 +133,7 @@ function outputInfo(){
 }
 $('limit').onchange=()=>{outputInfo();if($('limit').value==='custom')$('customLimit').focus()};
 $('customLimit').oninput=outputInfo;
-const checks=['tray','closeTray','avatarMinimized','backgroundTalk','light','ctrl','autoName','wide','showStats','expandThought'];
+const checks=['tray','closeTray','backgroundTalk','light','ctrl','autoName','wide','showStats','expandThought'];
 const presets={standard:[defaults.temp,defaults.top,0],precise:[0.2,0.85,0],creative:[1,0.95,0]};
 function modelSampling(id,effort,visual=false){
  const name=id.toLowerCase().replace(/[_ /:]+/g,'-');
@@ -210,7 +212,8 @@ function fill(o){
  launch.checked=o!==defaults&&config?.autoLaunch===true;
  $('launchHint').textContent=launch.disabled?'デスクトップ版の自動起動の登録を確認できません。':'このユーザーの Strata Chat だけが対象です。接続先のサーバーは別途起動してください。';
  $('launchError').hidden=true;
- $('avatarWhen').value=o.avatarWhen;$('voicePet').checked=o.voicePet!=='off';$('avatarSize').value=o.avatarSize;$('sizeLabel').value=o.avatarSize+' px';$('avatarTop').checked=o.avatarTop;$('readMode').value=o.readMode;
+ $('avatarStyle').value=o.avatarStyle;$('fullSize').value=o.fullSize;$('fullLabel').value=o.fullSize+' px';
+ $('avatarWhen').value=o.avatarWhen;$('voicePet').checked=o.voicePet!=='off';$('avatarSize').value=o.avatarSize;$('sizeLabel').value=o.avatarSize+' px';$('readMode').value=o.readMode;
  $('ttsTone').checked=o.ttsTone;desk.fillExtra(o);acting.fill(o);
  showVoiceCustom();
  $('ttsPurgeEnabled').checked=o.ttsPurgeEnabled;
@@ -265,7 +268,8 @@ $('params').onsubmit=async e=>{
  opts.voiceEngine=$('voiceEngine').value;
  opts.transcriptMode=$('transcriptMode').value;
  opts.boostTerms=$('boostTerms').checked;
- opts.avatarWhen=$('avatarWhen').value;opts.voicePet=$('voicePet').checked?'plush':'off';if(config.desktop&&opts.avatarSize!==+$('avatarSize').value)await api('avatar-size',{size:+$('avatarSize').value});opts.avatarSize=+$('avatarSize').value;opts.avatarTop=$('avatarTop').checked;opts.readMode=$('readMode').value;
+ opts.fullSize=+$('fullSize').value;opts.avatarStyle=$('avatarStyle').value;
+ opts.avatarWhen=$('avatarWhen').value;opts.voicePet=$('voicePet').checked?'plush':'off';opts.avatarSize=+$('avatarSize').value;opts.readMode=$('readMode').value;
  opts.userName=$('userName').value.trim();
  if(speech&&Object.entries(speechOptions()).some(([k,v])=>k!=='ttsRate'&&v!==opts[k]))endSpeech();
  Object.assign(opts,speechOptions());window.voiceDrafts?.commit();
@@ -389,7 +393,7 @@ async function operate(action,id,extra,trigger=$('lmLoad')){
 $('lmLoad').onclick=()=>operate('load',$('model').value,{options:readLoadSettings()});
 async function ensureLM(id){
  const options=storedLoad(id);
- if(opts.exclusive||options)await modelAction('prepare',id,{options:options||{}});
+ if(opts.exclusive||options)return modelAction('prepare',id,{options:options||{}});
 }
 const endpointLabels={'strata':'Strata','lm-local':'LM Studio（このPC）','lm-lan':'LM Studio（セカンドPC）'};
 function usingLM(){return config?.endpoint?.startsWith('lm-')}
@@ -412,7 +416,7 @@ function syncEffort(){
 function displayModel(){
  const menu=$('model');desk.switchModel(menu.value);
  $('modelLabel').textContent=menu.value?modelName(menu.value):'モデルを選択';
- $('chooseModel').title=menu.value||'モデルを選択';
+ $('chooseModel').title=$('modelLabel').textContent;
  const state=usingLM()&&menu.value?(lmLive.has(menu.value)?'使用中':'未読み込み'):'モデル';
  const caption=$('chooseModel').querySelector('small');
  caption.textContent=state;
@@ -479,6 +483,7 @@ async function changeServer(endpoint){
  $('model').disabled=!$('model').options.length;
  changingServer=true;lockHeader();
  $('state').textContent=sameServer(endpoint,profile.host)?'切り替え中…':'接続中…';$('signal').classList.add('pending');
+ const finish=chatLoading('接続先を切り替え中',endpointLabels[endpoint]);
  try{
   const data=await saveConnection({endpoint,port:profile.port,model:localStorage.getItem(modelKey(endpoint,profile.port))});
   activateConnection(data);
@@ -486,7 +491,7 @@ async function changeServer(endpoint){
   $('state').textContent=previous;
   notice(endpointLabels[endpoint]+' に接続できません。'+message(error)+' 接続先は変更していません。');
  }finally{
-  changingServer=false;$('signal').classList.remove('pending');lockHeader();$('connection').focus();
+  finish();changingServer=false;$('signal').classList.remove('pending');lockHeader();$('connection').focus();
  }
 }
 function optionRow(label,description,checked,choose){
@@ -518,9 +523,10 @@ async function chooseQuickModel(option){
  menu.disabled=$('send').disabled=true;
  trigger.setAttribute('aria-busy','true');
  caption.textContent=lmLive.has(id)?'切り替え中…':'読み込み中…';
- $('modelLabel').textContent=modelName(id);
+ $('modelLabel').textContent=modelName(id);trigger.title=modelName(id);
  trigger.setAttribute('aria-label',caption.textContent+' '+modelName(id));
  notice();
+ const finish=chatLoading(lmLive.has(id)?'モデルを切り替え中':'モデルを読み込み中',modelName(id));
  try{
   await modelAction('prepare',id,{loadNow:true,options:storedLoad(id)||{}});
   const data=await api('verify',{endpoint,model:id});
@@ -540,7 +546,7 @@ async function chooseQuickModel(option){
   }else displayModel();
   notice(e.cancelled?'切り替えをキャンセルしました。':modelName(id)+' に切り替えられませんでした。'+message(e));
  }finally{
-  trigger.removeAttribute('aria-busy');
+  finish();trigger.removeAttribute('aria-busy');
   switching=false;menu.disabled=!menu.length;
   $('send').disabled=false;
   $('lmLoad').disabled=$('lmReset').disabled=!menu.value;
@@ -788,6 +794,18 @@ $('loadInstalled').onclick=async()=>{
  }
 };
 $('reloadModels').onclick=refreshPicker;
+// A newer operation owns the indicator even if an earlier request finishes late.
+let loadingId=0;
+function chatLoading(label,detail=''){
+ const panel=$('chatLoading'),id=++loadingId;
+ const timer=setTimeout(()=>{
+  if(id!==loadingId)return;
+  panel.querySelector('strong').textContent=label;
+  panel.querySelector('small').textContent=detail;
+  panel.hidden=false;
+ },220);
+ return ()=>{clearTimeout(timer);if(id===loadingId)panel.hidden=true};
+}
 async function refreshModels(){
  if(job||switching||!config?.saved||$('reloadModels').disabled)return;
  const port=config.port,endpoint=config.endpoint,version=++refreshVersion;
@@ -797,6 +815,7 @@ async function refreshModels(){
   $('residents').replaceChildren();$('unloadHint').hidden=true;
  }
  $('modelInfo').textContent='モデル一覧を確認しています…';
+ const finish=chatLoading('モデル一覧を確認中',endpointLabels[endpoint]);
  try{
   const data=await api('verify',{endpoint,model:localStorage.getItem(modelKey())||$('model').value});
   if(version===refreshVersion&&!job&&!changingServer&&config.saved&&config.port===port&&config.endpoint===endpoint){setModels(data);status('接続済み',true);notice()}
@@ -806,6 +825,7 @@ async function refreshModels(){
   $('modelInfo').textContent=message(e);status('未接続');notice(message(e));
  }}
  finally{
+  finish();
   if(version===refreshVersion){
    $('reloadModels').disabled=false;lockHeader();
    if($('modelMenu').matches(':popover-open')){
@@ -2007,7 +2027,7 @@ function render(){
   el.append(content);
   if(m.web)el.append(references(m.web));
   const tools=node('div','tools');
-  if(m.live){tools.textContent='応答を待っています…'}
+  if(m.live){tools.classList.add('waitingReply');tools.textContent='応答を待っています…'}
   else{
    if(text)tools.append(copy(text));
    if(!user&&text&&config?.tts){
@@ -2098,15 +2118,17 @@ async function send(retry=false,voiceTurn=null){
  let text=composed.trim()||(images.length?'この画像の内容を説明してください。':'');
  if(!retry&&!text)return $('prompt').focus();
  if(!$('model').value)return $('modelSettings').click();
+ let reuseInstance;
  if(usingLM()){
   const before=current;
   switching=true;lockHeader();
+  const finish=chatLoading('モデルを準備中',modelName($('model').value));
   try{
-   await ensureLM($('model').value);
+   reuseInstance=(await ensureLM($('model').value))?.reuseInstance;
    if(before!==current||(!voiceTurn&&!retry&&(composed!==$('prompt').value||images.length!==draftImages().length)))return;
   }
   catch(e){notice(message(e));return}
-  finally{switching=false;lockHeader();$('lmLoad').disabled=!$('model').value}
+  finally{finish();switching=false;lockHeader();$('lmLoad').disabled=!$('model').value}
  }
  notice();follow=true;
  const id=crypto.randomUUID(),controller=new AbortController();
@@ -2189,7 +2211,7 @@ async function send(retry=false,voiceTurn=null){
   const start=performance.now();let first=0,usage,reason,prefix='';
   if(query)info.textContent=Array.isArray(query)||/^https?:\/\//i.test(query)?'URLを読み込み中…':'Webを検索中…';
   const sample=opts.samplingAuto?modelSampling(answer.model,opts.effort,messages.some(m=>m.images?.length)):opts;
-  const r=await post('chat',{job:id,model:answer.model,messages,web:extraSearch?{urls:query,search:true}:query,temperature:sample.temp,top_p:sample.top,top_k:sample.topK,repeat_penalty:usingLM()&&opts.samplingAuto?sample.repeat:undefined,max_tokens:config.autoOutput?opts.limit:(opts.limit||16384),reasoning_effort:opts.effort},controller.signal);
+  const r=await post('chat',{job:id,reuseInstance,model:answer.model,messages,web:extraSearch?{urls:query,search:true}:query,temperature:sample.temp,top_p:sample.top,top_k:sample.topK,repeat_penalty:usingLM()&&opts.samplingAuto?sample.repeat:undefined,max_tokens:config.autoOutput?opts.limit:(opts.limit||16384),reasoning_effort:opts.effort},controller.signal);
   let frame=0,textDelta='',thoughtDelta='';
   function flush(){
    frame=0;
@@ -2207,11 +2229,12 @@ async function send(retry=false,voiceTurn=null){
   await stream(r,e=>{
    if(e.model){
     answer.model=e.model;setModels(e);el.querySelector('.author').lastChild.textContent=modelName(e.model);
-    if(usingLM()&&!e.live?.includes(e.model)&&!query)status('読み込み中');
+    if(usingLM()&&!e.live?.includes(e.model)&&!query){status('読み込み中');info.textContent='モデルを読み込み中…'}
    }
    if(e.webProgress){info.textContent=e.webProgress;window.voiceTalk?.progress?.(e.webProgress)}
    if(e.web){answer.web=e.web;window.voiceTalk?.progress?.('資料 '+e.web.sources.length+'件 · 回答を生成中');info.textContent=(e.web.sources[0]?.scope||'資料を取得しました')+'。回答を生成中…'}
    if(e.text||e.thinking){
+    if(e.text)info.classList.remove('waitingReply');
     if(!first&&usingLM()){
      status('接続済み',true);
      // JIT may have loaded the selected model after the pre-chat inventory.
@@ -2291,13 +2314,23 @@ $('prompt').onkeydown=e=>{
  }
 };
 async function start(){
- apply();config=await api('init');
+ apply();const ready=chatLoading('チャットを準備中');
+ try{config=await api('init')}finally{ready()}
+ if(!savedPrefs.chatOnlyAvatar){
+  const [small,large]=config.avatarSizes||[];
+  if(Number.isInteger(small))opts.avatarSize=Math.max(72,Math.min(300,small));
+  if(Number.isInteger(large))opts.fullSize=Math.max(72,Math.min(640,large));
+  delete opts.avatarTop;delete opts.avatarMinimized;
+  opts.chatOnlyAvatar=true;
+  localStorage.setItem('prefs',JSON.stringify(opts));
+ }
  selectAvailableASR(config.asrInstalled);
  if(config.miuReady===false){
   try{await referenceVoices.prepareMiu();config.miuReady=true}
   catch{notice('ミューの音声を準備できません。アプリを開き直すか、別の声を選んでください。')}
  }
- if(config.avatarHidden)avatar.hide();referenceVoices.init(config.voiceSet);chats=config.chats;delete config.chats;
+ avatar.sync(true);
+ referenceVoices.init(config.voiceSet);chats=config.chats;delete config.chats;
  if(config.tts)void api('tts-purge',{enabled:opts.ttsPurgeEnabled,seconds:opts.ttsPurgeSeconds,engine:opts.ttsEngine}).catch(()=>{});
  if(config.desktop){
   $('exitApp').hidden=false;

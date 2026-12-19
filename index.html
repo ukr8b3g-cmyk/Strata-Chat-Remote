@@ -32,7 +32,9 @@
 <div class="spacer"></div>
 <button id="export" data-i="download" title="Markdownで保存" class="icon"></button>
 <button id="prefs" data-i="sliders" title="チャット設定">チャット設定</button><button id="exitApp" title="アプリを完全に終了" hidden>終了</button></header>
+<div id="portraitSpace" hidden></div>
 <div id="viewport">
+<div id="chatLoading" role="status" hidden><span aria-hidden="true"></span><strong></strong><small></small></div>
 <section id="welcome">
 <svg class="scene" viewBox="0 0 440 146" aria-hidden="true">
 <defs><linearGradient id="mist" x2="0" y2="1"><stop stop-color="#5abdb2"/><stop offset="1" stop-color="#15272b"/></linearGradient><linearGradient id="moon" x2="0" y2="1"><stop stop-color="#baf8e4"/><stop offset="1" stop-color="#41afab"/></linearGradient><linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".24" stop-color="white"/><stop offset=".76" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="edge"><rect width="440" height="146" fill="url(#fade)"/></mask></defs>
@@ -57,6 +59,13 @@
 </div></section>
 <article id="messages"></article>
 </div>
+<div id="chatPet" hidden>
+ <canvas id="bodySprite" width="512" height="512" title="ドラッグで移動・右クリックで設定" aria-label="全身アバター"></canvas>
+ <div id="bodyTools" hidden>
+  <input type="range" min="72" max="640" aria-label="全身の大きさ"><output></output>
+  <button type="button" id="bodySmall">丸型</button><button type="button" id="bodyHide">非表示</button>
+ </div>
+</div>
 <footer><div class="wrap"><div id="notice" role="status" hidden></div><button type="button" id="stopReading" hidden>読み上げを停止</button><button id="bottom" class="icon" hidden data-i="down" title="最新の回答へ"></button>
 <div id="compose"><div id="pictures" hidden></div>
 <textarea id="prompt" rows="2" placeholder="質問やURLを入力…" aria-label="メッセージ"></textarea>
@@ -75,7 +84,7 @@
 <label>発音 <select id="talkAccent"></select></label>
 <label>語尾 <select id="talkEnding" aria-label="会話の語尾"></select></label>
 <label class="row"><input type="checkbox" id="talkTone">口調を使う</label></div>
-<div class="row"><label>声の作り方 <select id="talkModeVoice" aria-label="会話中の声の作り方"></select></label><small id="talkEngineState" role="status"></small></div>
+<div class="row"><label>声の作り方 <select id="talkModeVoice" aria-label="会話中の声の作り方"></select></label><label>アバター <select id="talkSprite"><option value="small">丸型</option><option value="full">全身</option></select></label><small id="talkEngineState" role="status"></small></div>
 <div class="row"><small id="talkProfile"></small><small id="talkDraft"></small></div>
 </div><div id="voiceTalkRow"><label class="select" id="voiceLengthLabel">返答<select id="voiceLength" aria-label="音声会話の返答の長さ">
 <option value="one">ひとこと</option><option value="short">短め</option><option value="normal" selected>標準</option><option value="detail">詳しく</option><option value="free">指定なし</option>
@@ -319,10 +328,11 @@
 <h3 id="heading-avatar">アバター</h3>
 <label class="row"><input type="checkbox" id="voicePet" aria-describedby="petHint">アバターを自動表示</label>
 <label class="row">表示するタイミング<select id="avatarWhen"><option value="always">常に表示</option><option value="talk">音声会話中のみ</option></select></label>
-<small id="petHint">通常のチャットでも、入力欄の「アバター」で一時的に表示できます。左クリックでチャットを開き、右クリックでサイズ調整と非表示、ドラッグで別のモニターに移動できます。ミニ表示では操作パネルに移ります。</small>
-<label class="row">アバターの大きさ<input type="range" id="avatarSize" min="72" max="640" step="1" value="111"><output id="sizeLabel" for="avatarSize">111 px</output></label>
-<label class="row"><input type="checkbox" id="avatarMinimized">最小化してもアバターを表示する</label>
-<label class="row"><input type="checkbox" id="avatarTop">アバターを最前面に表示する</label>
+<small id="petHint">アバターはチャット内だけに表示します。丸型は本文の上部中央に固定され、全身はドラッグで移動できます。右クリックで大きさを変えたり隠したりできます。通常のチャットでは入力欄の「アバター」で一時表示できます。</small>
+<label class="row">音声会話中の姿<select id="avatarStyle"><option value="small">丸型</option><option value="full">全身</option></select></label>
+<small>返答を考えている間も選んだ姿のまま、パソコンに向かいます。通常のチャットは丸型です。</small>
+<label class="row">全身の大きさ<input type="range" id="fullSize" min="72" max="640" step="1" value="320"><output id="fullLabel" for="fullSize">320 px</output></label>
+<label class="row">丸型の大きさ<input type="range" id="avatarSize" min="72" max="300" step="1" value="131"><output id="sizeLabel" for="avatarSize">131 px</output></label>
 </section>
 <section class="prefPage" id="pref-display" data-group="アプリ" data-icon="pc" aria-labelledby="heading-display" hidden>
 <h3 id="heading-display">画面と起動</h3>

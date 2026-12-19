@@ -327,6 +327,27 @@ def wait_model(check, timeout=25):
         time.sleep(.5)
 
 
+def peer_models(probe):
+    # Only an explicit refusal on the unused API means we can skip it.
+    # Never turn timeouts, bad credentials or failed unloads into success.
+    try:
+        return probe()
+    except ValueError as exc:
+        if isinstance(exc.__cause__, ConnectionRefusedError):
+            return None
+        raise
+
+
+def peer_strata():
+    try:
+        return strata_control()
+    except ValueError:
+        # The helper can still be running after Strata has exited.
+        if peer_models(lambda: verify_strata({"allowEmpty": True})) is None:
+            return None
+        raise
+
+
 def manage_models(args):
     # Serialize picker actions and pre-send preparation. A test/refresh never changes residency.
     if not model_lock.acquire(False):
@@ -359,10 +380,20 @@ def manage_models(args):
             lm_args.update(key=args.get("key",""))
         if switching and not lm:
             verify_strata(dict(host=host,port=port,key=args.get("key","")))
+        # A normal send to an already resident LM does not acquire or release
+        # a model. Strata updates report busy even with no resident model.
+        result = None
+        if (lm and exclusive and action=="prepare" and not switching
+                and not args.get("loadNow") and args.get("approved") is None and target):
+            result = lm_verify(name, lm_args, strict=True)
+            current = result[0]
+            if current["live"]==[target] and list(current["instances"].values())==[target]:
+                return {"done":True, "reuseInstance":next(iter(current["instances"]))}
         strata = None
         releases = []
         if not lm or (exclusive and same and pair):
-            strata = strata_control()
+            strata = peer_strata() if lm else strata_control()
+        if strata is not None:
             for entry in list(managed):
                 if entry[:2]==("strata",host) and entry[3] not in strata.get("instances",{}).values():
                     managed.discard(entry)
@@ -384,13 +415,18 @@ def manage_models(args):
                 if not lm and (mid != target or iid != args.get("instance")):
                     raise ValueError("Strata の読み込み状態が変わりました。")
                 releases.append(["strata",mid,iid])
-        elif exclusive and same and secret:
-            if verify_strata({"allowEmpty":True})["models"]:
+        elif exclusive and same and secret and not pair:
+            peer = peer_models(lambda: verify_strata({"allowEmpty":True}))
+            if peer and peer["models"]:
                 raise ValueError("Strata のモデルを解放するには補助アプリの登録が必要です。")
         with db() as c:
             known = c.execute("SELECT 1 FROM lm_endpoints WHERE name=? AND host=?",(lm_name,host)).fetchone()
-        if lm or (exclusive and known):
-            info, key = lm_verify(lm_name, lm_args, strict=lm)
+        if lm and result is None:
+            result = lm_verify(lm_name, lm_args, strict=True)
+        elif not lm and exclusive and known:
+            result = peer_models(lambda: lm_verify(lm_name, lm_args))
+        if result is not None:
+            info, key = result
             port = info["port"]
             for entry in list(managed):
                 if entry[:3]==(lm_name,host,port) and entry[3] not in info["instances"]:
@@ -431,7 +467,7 @@ def manage_models(args):
                     raise ValueError("解放されたモデルを確認できません。")
                 wait_model(lambda: iid not in lm_verify(n,lm_args)[0]["instances"])
             managed.discard((n,host,strata_port if n=="strata" else port,iid))
-        if exclusive and not lm and known and lm_verify(lm_name,{})[0]["instances"]:
+        if not lm and result is not None and lm_verify(lm_name,{})[0]["instances"]:
             raise ValueError("LM Studio に使用中のモデルがあります。")
         if lm and (action=="load" or (action=="prepare" and (switching or args.get("loadNow") is True or args.get("options")) and target not in info["live"])):
             current = lm_verify(name,lm_args,strict=True)[0]
@@ -505,6 +541,9 @@ def generate(args, emit):
         if lm:
             selected, key = lm_verify(name, {"model": args.get("model")}, strict=True)
             selected["endpoint"] = name
+            reuse = args.get("reuseInstance")
+            if reuse and selected["instances"].get(reuse)!=selected["model"]:
+                raise ValueError("LM Studio のモデルが解放または変更されました。もう一度送信してください。")
         else:
             selected = verify_strata({"model": args.get("model")})
         if not selected["model"]:
@@ -725,8 +764,6 @@ def dispatch(route, args):
             with db() as c:
                 c.execute("UPDATE config SET pair=? WHERE host=? AND port=?", (protect(result.pop("session_key",key)),host,port))
         return result
-    if route == "/avatar-hidden":
-        return {"hidden": window.pet.dismissed.wait(12) if window else None}
     if route == "/voice-window":
         # An active microphone can keep Edge reporting a visible document.
         # Wait on the desktop thread's event rather than polling every frame.
@@ -740,14 +777,6 @@ def dispatch(route, args):
             desktop.set_login(args["autoLaunch"])
         window.save(startup=args["startup"], tray=args["tray"], closeTray=args.get("closeTray", True))
         return {}
-    if route == "/avatar-size" and window:
-        if "size" in args:
-            if type(args["size"]) is not int or not 72<=args["size"]<=640:
-                raise ValueError("大きさを確認してください。")
-            window.pet.pending=args["size"]
-        return {"size":window.pet.pending or window.pet.size}
-    if route == "/pet" and window:
-        return window.pet.update(args)
     if route == "/exit" and window:
         window.exit()
         return {}
@@ -785,7 +814,7 @@ def dispatch(route, args):
         host, port, secret = endpoint(name)
         pair = config()[3]
         with db() as c:
-            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarHidden=bool(window and window.pet.dismissed.is_set()),autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
+            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarSizes=[window.prefs.get(k) for k in ("petSize","fullPetSize")] if window else [],autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
     if route == "/save":
         chat = args["chat"]
         refs = {}
@@ -847,7 +876,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
 
     def do_GET(self):
-        files = {"/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
+        files = {"/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-full.png":("avatar-full.png","image/png"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
                  "/media.js": ("media.js", "application/javascript"),
                  "/voice_talk.js": ("voice_talk.js", "application/javascript"),
                  "/voice_mic.js": ("voice_mic.js", "application/javascript"),

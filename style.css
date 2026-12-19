@@ -525,3 +525,5 @@ header>#prefs{flex:none;white-space:nowrap}
  #params .samplingReset button{flex-basis:100%}
  #picker #installedPanel>.row{flex-wrap:wrap}
 }
+
+header .dropText{grid-template-columns:minmax(0,1fr)}

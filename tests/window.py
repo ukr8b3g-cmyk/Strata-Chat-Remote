@@ -18,9 +18,25 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     app.init()
     d=app.window=desktop.Desktop(app.DATA, app.ROOT/'StrataChat.ico')
     d.save(startup='max',tray=True)
+    clear_header=threading.Event()
     class AlwaysVisible(app.Handler):
         def do_GET(self):
-            if self.path == '/profile':
+            if self.path == '/clear-header':
+                clear_header.set()
+                self.start('text/plain')
+            elif self.path == '/studio.js':
+                self.start('application/javascript')
+                self.wfile.write((app.ROOT/'studio.js').read_bytes())
+                self.wfile.write(b'''
+;const checkHeader=setInterval(()=>{
+ const canvas=$('bodySprite'),v=$('viewport').getBoundingClientRect(),r=canvas.getBoundingClientRect();
+ if(!config?.desktop||r.width!==131||r.bottom>v.top||Math.abs(r.left+r.width/2-v.left-v.width/2)>1)return;
+ if(canvas.getContext('2d').getImageData(256,200,1,1).data[3]){
+  clearInterval(checkHeader);fetch('/clear-header');
+ }
+},100);
+''')
+            elif self.path == '/profile':
                 self.start('text/html')
                 self.wfile.write(b'<script src="/profile.js"></script>')
             elif self.path == '/profile.js':
@@ -47,7 +63,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         def opener():
             subprocess.Popen([os.environ['ProgramFiles(x86)']+r'\Microsoft\Edge\Application\msedge.exe',
                 '--user-data-dir='+tmp+r'\Edge','--app=http://127.0.0.1:'+str(server.server_port)+'/profile',
-                '--disable-gpu','--no-first-run','--disable-background-mode'])
+                '--disable-backgrounding-occluded-windows','--disable-background-timer-throttling','--disable-features=CalculateNativeWinOcclusion','--disable-gpu','--no-first-run','--disable-background-mode'])
         d.open_window=opener
         def launch():
             assert desktop.wake()
@@ -65,104 +81,12 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             h=P(d.hwnd)
             wait(lambda:u.IsZoomed(h))
             wait(lambda:d.prefs.get('maximized'))
-            work=desktop.w.RECT()
-            assert u.SystemParametersInfoW(48,0,desktop.c.byref(work),0)
-            expected=((work.left+work.right-111)//2,work.top)
-            # In always-on mode Edge must request the avatar before any audio.
-            import pet as renderer
-            tiles=set()
-            for state in ('idle','listening','speaking-joy','speaking-surprise','hearing','waiting','muted'):
-                for tick in range(440):
-                    t=tick/20
-                    tile=renderer.gesture(state,t,state=='listening' and t<1.12)
-                    if tile is not None:tiles.add(tile)
-            assert tiles=={3,*range(9,18)},tiles
-            frames=[renderer.portrait(111,i,0,0,0) for i in range(18)]
-            assert len(set(frames))==18 and all(len(b)==111*111*4 for b in frames)
-            print('PASS 18 distinct portrait frames, all gestures reachable')
-            wait(lambda:d.pet.seq[0] and d.pet.request[:2]==('plush','idle'))
-            wait(lambda:d.pet.hwnd and u.IsWindowVisible(P(d.pet.hwnd)))
-            assert d.pet.size==111 and d.pet.placement()==expected
-            print('PASS idle portrait from Edge without mic or TTS', 'manual click' if os.environ.get('TEST_TEXT_AVATAR') else 'always')
-            d.save(petPos=[53,806])
-            assert d.pet.placement()==expected
-            skin='plush'
-            checks=[('listening',{1,2,3}),('hearing',{5}),('speaking',{8,9,10,19}),('waiting',{6,7}),('muted',{15})]
-            for phase,poses in checks:
-                app.dispatch('/pet',dict(skin=skin,phase=phase))
-                time.sleep(.25)
-                wait(lambda:d.pet.error or d.pet.last and d.pet.last[0]==skin and d.pet.last[1] in poses)
-                assert not d.pet.error,d.pet.error
-                assert u.IsWindowVisible(P(d.pet.hwnd))
-            rect=desktop.w.RECT()
-            assert u.GetWindowRect(P(d.pet.hwnd),desktop.c.byref(rect))
-            assert (rect.left,rect.top)==expected and (rect.right-rect.left,rect.bottom-rect.top)==(111,111)
-            print('PASS top-center initial portrait, new and legacy placement', expected)
-            for face in ('joy','warm','shy','surprise','serious','calm','care','sad'):
-                app.dispatch('/pet',dict(skin=skin,phase='speaking',face=face))
-                wait(lambda:d.pet.animation.state==(skin,'speaking-'+face))
-                assert not d.pet.error and u.IsWindowVisible(P(d.pet.hwnd))
-            app.dispatch('/pet',dict(skin=skin,phase='speaking'))
-            wait(lambda:d.pet.animation.state==(skin,'speaking'))
-            print('Pet emotion sync OK')
-            pet=P(d.pet.hwnd)
-            assert u.SendMessageW(pet,0x84,0,0)==2
-            app.dispatch('/pet',dict(skin='plush',phase='listening'))
-            wait(lambda:d.pet.animation.state==('plush','listening'))
-            def click_avatar():
-                u.PostMessageW(pet,0xa1,2,0)
-                time.sleep(.06)
-                u.PostMessageW(pet,0x202,0,0)
-            u.PostMessageW(pet,0xa4,2,0)
-            wait(lambda:d.pet.slider and u.IsWindowVisible(P(d.pet.slider)))
-            slider=P(d.pet.slider)
-            bounds=desktop.w.RECT()
-            for x,target in [(24,72),(198,640)]:
-                u.SendMessageW(slider,0x201,1,x|(28<<16))
-                u.SendMessageW(slider,0x202,0,x|(28<<16))
-                wait(lambda:d.prefs.get('petSize')==target)
-                wait(lambda:u.GetWindowRect(pet,desktop.c.byref(bounds)) and bounds.right-bounds.left==target)
-                assert u.IsWindowVisible(slider) and not d.pet.error
-            print('PASS avatar minimum 72, maximum 640')
-            u.SendMessageW(slider,0x201,1,24|(28<<16))
-            u.SendMessageW(slider,0x200,1,48|(28<<16))
-            u.SendMessageW(slider,0x202,0,48|(28<<16))
-            wait(lambda:d.prefs.get("petSize")==150)
-            bounds=desktop.w.RECT()
-            wait(lambda:u.GetWindowRect(pet,desktop.c.byref(bounds)) and bounds.right-bounds.left==150)
-            monitors=[]
-            @desktop.c.WINFUNCTYPE(desktop.I,P,P,desktop.c.POINTER(desktop.w.RECT),desktop.c.c_ssize_t)
-            def monitor(h,dc,r,lp):
-                monitors.append((r.contents.left,r.contents.top))
-                return 1
-            u.EnumDisplayMonitors(None,None,monitor,0)
-            for x,y in monitors:
-                pos=[x+110,y+115]
-                u.SendMessageW(pet,0x231,0,0)
-                assert u.SetWindowPos(pet,None,*pos,0,0,0x15)
-                u.SendMessageW(pet,0x216,1,desktop.c.byref(bounds))
-                u.SendMessageW(pet,0x232,0,0)
-                wait(lambda:d.prefs.get('petPos')==pos)
-                assert d.pet.placement()==tuple(pos)
-                assert not u.IsWindowVisible(slider)
-                app.dispatch('/pet',dict(skin='off',phase=''))
-                wait(lambda:not u.IsWindowVisible(pet))
-                app.dispatch('/pet',dict(skin='plush',phase='speaking',track='321000'))
-                wait(lambda:u.IsWindowVisible(pet))
-                assert u.GetWindowRect(pet,desktop.c.byref(bounds))
-                assert [bounds.left,bounds.top]==pos and bounds.right-bounds.left==150
-            print('PASS click slider size 150, WM_MOVING, remember monitors',monitors)
-            u.SendMessageW(pet,0x231,0,0)
-            assert u.SetWindowPos(pet,None,110,115,0,0,0x15)
-            rect=desktop.w.RECT()
-            u.SendMessageW(pet,0x216,1,desktop.c.byref(rect))
-            u.SendMessageW(pet,0x232,0,0)
-            wait(lambda:d.prefs.get('petPos')==[110,115])
-            app.dispatch('/pet',dict(skin='off',phase=''))
-            wait(lambda:not u.IsWindowVisible(pet))
-            print('Pet OK: plush, phases, drag position, off')
-            app.dispatch('/pet',dict(skin='plush',phase='idle'))
-            wait(lambda:u.IsWindowVisible(pet))
+            wait(clear_header.is_set)
+            def no_pet():
+                assert not hasattr(d,'pet')
+                assert not u.FindWindowW(desktop.CLASS+'Pet',None)
+            no_pet()
+            print('PASS centered 131px canvas, no independent avatar window')
             u.ShowWindow(h,0)
             assert not d.hidden and not u.IsIconic(h) and not u.IsWindowVisible(h)
             assert desktop.wake()
@@ -170,19 +94,9 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             u.ShowWindow(h,6)
             wait(lambda:d.hidden and not u.IsWindowVisible(h))
             time.sleep(.4)
-            assert u.IsWindowVisible(pet)
-            app.dispatch('/pet',dict(skin='plush',phase='idle',showMinimized=False))
-            wait(lambda:not u.IsWindowVisible(pet))
-            app.dispatch('/pet',dict(skin='plush',phase='listening',showMinimized=True))
-            wait(lambda:u.IsWindowVisible(pet))
-            app.dispatch('/pet',dict(skin='plush',phase='idle',showMinimized=False))
-            wait(lambda:not u.IsWindowVisible(pet))
-            app.dispatch('/pet',dict(skin='plush',phase='idle',showMinimized=True))
-            wait(lambda:u.IsWindowVisible(pet))
-            click_avatar()
+            no_pet()
+            assert desktop.wake()
             wait(lambda:not d.hidden and u.IsWindowVisible(h) and u.IsZoomed(h))
-            wait(lambda:u.IsWindowVisible(pet))
-            print('PASS tray avatar on/off, listening and restore')
             d.save(startup='remember',tray=False)
             u.ShowWindow(h,9)
             u.MoveWindow(h,90,90,1000,680,1)
@@ -192,8 +106,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             u.PostMessageW(h,16,0,0)
             wait(lambda:not d.hwnd and d.hidden)
             time.sleep(.6)
-            wait(lambda:u.IsWindowVisible(pet))
-            click_avatar()
+            no_pet()
+            assert desktop.wake()
             wait(lambda:d.hwnd)
             h=P(d.hwnd)
             time.sleep(.8)
@@ -202,22 +116,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             wait(lambda:u.IsIconic(h))
             time.sleep(.4)
             assert not d.hidden
-            assert u.IsWindowVisible(pet)
-            click_avatar()
+            no_pet()
+            assert desktop.wake()
             wait(lambda:not u.IsIconic(h))
-            previous=d.pet.size
-            u.PostMessageW(pet,0xa4,2,0)
-            wait(lambda:u.IsWindowVisible(slider))
-            for msg in (0x201,0x202):
-                u.SendMessageW(slider,msg,0,318|(28<<16))
-            wait(lambda:d.pet.dismissed.is_set() and not u.IsWindowVisible(pet))
-            assert not u.IsWindowVisible(slider) and previous==d.pet.size
-            app.dispatch('/pet',dict(skin='plush',phase='speaking'))
-            time.sleep(.35)
-            assert not u.IsWindowVisible(pet)
-            app.dispatch('/pet',dict(skin='plush',phase='idle',reveal=True))
-            wait(lambda:u.IsWindowVisible(pet))
-            print('PASS avatar click to restore tray, closed-to-tray and taskbar, right-click hide and reveal')
+            print('PASS tray, taskbar and close leave no avatar')
             action=os.environ.get('TEST_EXIT','close')
             if action=='button':
                 app.dispatch('/exit',{})

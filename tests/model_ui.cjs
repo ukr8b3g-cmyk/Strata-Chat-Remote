@@ -29,6 +29,12 @@ module.exports=async(p,click,save)=>{
   if(a.action==='prepare'&&a.loadNow){
    const state=await p.evaluate(()=>[$('chooseModel').getAttribute('aria-busy'),$('connection').disabled,$('send').disabled,$('model').value]);
    if(state[0]!=='true'||!state[1]||!state[2])return r.fulfill({json:{error:'busy state missing'}});
+   if(actions.length===1){
+    await p.locator('#chatLoading').waitFor({state:'visible'});
+    assert.match(await p.innerText('#chatLoading'),/モデルを読み込み中/);
+    assert.equal(await p.isVisible('#welcome'),false);
+    await snap('model-loading');
+   }
    if(mode==='cancel')return r.fulfill({json:{confirm:[[current,instance,'instance']]}});
    if(mode==='error')return r.fulfill({json:{error:'読み込み失敗'}});
    instance=mode==='missing'?'':a.model;ctx=a.options.context_length||4096;
@@ -59,6 +65,7 @@ module.exports=async(p,click,save)=>{
   await click('#chooseModel');
   await p.locator('#quickModels .menuChoice').nth(models.indexOf(id)).click();
   await p.waitForFunction(()=>!switching);
+  assert.equal(await p.isVisible('#chatLoading'),false);
  };
  const select=async id=>{
   await choose(id);
@@ -71,6 +78,23 @@ module.exports=async(p,click,save)=>{
  await select(q2);assert.equal(actions.length,1);
  await select(q2);assert.equal(actions.length,1);
  await select(sample);
+ const originalSize=p.viewportSize();
+ const label=await p.textContent('#modelLabel');
+ await click('#avatarToggle');
+ for(const [width,size] of [[1920,131],[1920,300],[1440,131],[1280,131],[1024,300],[780,131],[480,131]]){
+  await p.setViewportSize({width,height:900});
+  await p.evaluate(size=>{
+   $('modelLabel').textContent='Gemma 4 E4B · Uncensored · HauhauCS Aggressive';
+   opts.avatarSize=size;avatar.sync();
+  },size);
+  await p.waitForFunction(()=>{
+   const a=$('bodySprite').getBoundingClientRect(),v=$('viewport').getBoundingClientRect();
+   return a.width>0&&Math.abs(a.left+a.width/2-v.left-v.width/2)<1&&a.bottom<=v.top+1&&a.top>=document.querySelector('header').getBoundingClientRect().bottom;
+  });
+ }
+ await click('#avatarToggle');
+ await p.evaluate(label=>{$('modelLabel').textContent=label;opts.avatarSize=131},label);
+ await p.setViewportSize(originalSize);
  await click('#chooseModel');
  const menu=p.locator('#modelMenu');
  assert.match(await menu.innerText(),/LFM3 1\.7B/);

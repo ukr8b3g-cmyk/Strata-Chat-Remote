@@ -124,7 +124,7 @@
   return player.play();
  }
  async function candidates(count){
-  if(active||speech||window.voiceTalk?.active())throw Error('会話・読み上げを停止してから試してください。');
+  if(active||speech||window.voiceTalk?.active?.())throw Error('会話・読み上げを停止してから試してください。');
   const custom=validate(),d=read();
   if(!d.line.trim())throw Error('試聴する文章を入力してください。');
   invalidate();
@@ -223,24 +223,27 @@ window.avatar=(()=>{
  let leaving=false;
  window.addEventListener('pagehide',()=>{leaving=true;sync(true)});
  window.addEventListener('pageshow',e=>{if(e.persisted){leaving=false;sync(true)}});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true)});
- const size=$('avatarSize');
+ document.addEventListener('visibilitychange',()=>sync(true));
+ const size=$('avatarSize'),fullSize=$('fullSize'),choice=$('talkSprite');
+ fullSize.oninput=()=>{$('fullLabel').value=fullSize.value+' px'};
+ choice.onchange=()=>{
+  opts.avatarStyle=choice.value;
+  localStorage.setItem('prefs',JSON.stringify(opts));sync(true);
+ };
+ let fullImage=null,full=false;
+ function updateFull(px){
+  if(!Number.isInteger(px)||px<72||px>640)return;
+  opts.fullSize=px;
+  if(!$('settings').open){fullSize.value=px;fullSize.oninput()}
+ }
  size.oninput=()=>{$('sizeLabel').value=size.value+' px'};
  function updateSize(px){
-  if(!Number.isInteger(px)||px<72||px>640)return;
+  if(!Number.isInteger(px)||px<72||px>300)return;
   opts.avatarSize=px;
   if(!$('settings').open){size.value=px;size.oninput()}
  }
- $('prefs').addEventListener('click',async()=>{
-  if(!config?.desktop)return;
-  const before=size.value;
-  try{
-   const r=await api('avatar-size');
-   if(r.size&&$('settings').open&&size.value===before){updateSize(r.size);size.value=r.size;size.oninput()}
-  }catch{}
- });
- let status='',mood='',mini=null,last='',sentAt=0,timer=0,latest=0;
- let sprite=null,gestures=null,timerWindow=window,miniPhase='',since=0,greet=false;
+ let status='',mood='',timer=0,manual=false;
+ let sprite=null,gestures=null,miniPhase='',since=0,greet=false;
  const coords=[[262,265],[229,263],[278,263],[230,683-418],[230,683-418],[232,685-418],[260,1099-836],[230,1101-836],[241,1117-836],[263,264],[262,264],[257,269],[291,254],[243,267],[243,263],[249,318],[274,262],[244,289]];
  // Analyze actual PCM at 25 Hz. The playhead, not the synthesis clock, drives lips.
  function envelope(bytes){
@@ -264,10 +267,92 @@ window.avatar=(()=>{
   }
   return levels.map(([r,z])=>r<Math.max(.003,peak*.035)?0:z>.22?4:r<peak*.16?1:r<peak*.43?2:z<.045?5:3).join('');
  }
+ // Full-body rendering stays in the chat's stacking context, never in a desktop or PiP window.
+ const area=$('chatPet'),canvas=$('bodySprite'),tools=$('bodyTools'),view=$('viewport');
+ const scale=tools.querySelector('input'),space=$('portraitSpace');
+ let anchor=[1,.24],drag=null;
+ try{
+  const pair=JSON.parse(localStorage.getItem('chatPetPosition'));
+  if(Array.isArray(pair)&&pair.length===2&&pair.every(v=>Number.isFinite(v)&&v>=0&&v<=1))anchor=pair;
+ }catch{}
+ function placeBody(){
+  if(area.hidden)return;
+  const w=view.offsetWidth,h=view.offsetHeight+space.offsetHeight;
+  const pad=Math.min(12,w/8,h/8);
+  const side=full?Math.max(0,Math.min(opts.fullSize,w-2*pad,h-2*pad)):Math.min(opts.avatarSize,w,space.offsetHeight);
+  const x=full?pad+(w-side-2*pad)*anchor[0]:(w-side)/2;
+  const y=full?pad+(h-side-2*pad)*anchor[1]:(space.offsetHeight-side)/2;
+  Object.assign(area.style,{left:view.offsetLeft+'px',top:(full?view:space).offsetTop+'px',width:w+'px',height:h+'px'});
+  Object.assign(canvas.style,{left:x+'px',top:y+'px',width:side+'px',height:side+'px'});
+  if(!tools.hidden){
+   tools.style.left=Math.max(0,Math.min(x+side/2-tools.offsetWidth/2,w-tools.offsetWidth))+'px';
+   tools.style.top=Math.max(0,Math.min(y+side,h-tools.offsetHeight))+'px';
+  }
+ }
+ const observer=new ResizeObserver(placeBody);
+ observer.observe(space);observer.observe(view);observer.observe(view.parentElement);
+ canvas.onpointerdown=e=>{
+  if(e.button!==0)return;
+  tools.hidden=true;
+  if(!full)return;
+  const r=canvas.getBoundingClientRect();
+  drag=[e.clientX-r.left,e.clientY-r.top];canvas.setPointerCapture(e.pointerId);
+ };
+ canvas.onpointermove=e=>{
+  if(!drag||!canvas.hasPointerCapture(e.pointerId))return;
+  const r=area.getBoundingClientRect(),side=canvas.getBoundingClientRect().width;
+  const pad=Math.min(12,r.width/8,r.height/8);
+  [r.width,r.height].forEach((length,i)=>{
+   const span=length-side-2*pad;
+   if(span>0.5)anchor[i]=Math.max(0,Math.min(1,((i?e.clientY-r.top:e.clientX-r.left)-drag[i]-pad)/span));
+  });
+  placeBody();
+ };
+ canvas.onlostpointercapture=()=>{drag=null;localStorage.setItem('chatPetPosition',JSON.stringify(anchor))};
+ canvas.oncontextmenu=e=>{
+  e.preventDefault();tools.hidden=!tools.hidden;
+  scale.max=full?'640':'300';scale.value=full?opts.fullSize:opts.avatarSize;
+  scale.setAttribute('aria-label',full?'全身の大きさ':'丸型の大きさ');
+  $('bodySmall').hidden=!window.voiceTalk?.active?.();
+  $('bodySmall').textContent=full?'丸型':'全身';tools.querySelector('output').value=scale.value+' px';placeBody();
+ };
+ document.addEventListener('pointerdown',e=>{if(!area.contains(e.target))tools.hidden=true},true);
+ window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!tools.hidden){e.preventDefault();e.stopImmediatePropagation();tools.hidden=true}
+ },true);
+ scale.oninput=()=>{(full?updateFull:updateSize)(+scale.value);sync();tools.querySelector('output').value=scale.value+' px';placeBody()};
+ scale.onchange=()=>{
+  localStorage.setItem('prefs',JSON.stringify(opts));
+
+ };
+ $('bodySmall').onclick=()=>{choice.value=full?'small':'full';choice.onchange()};
+ $('bodyHide').onclick=()=>hide();
  function draw(t,phase,face,lip){
-  if(!mini||!mini.isConnected||!sprite?.naturalWidth)return;
-  const ctx=mini.getContext('2d'),n=mini.width,s=n/418;
+  const surface=canvas;
+  if(!surface?.isConnected||(!full&&!sprite?.naturalWidth))return;
+  const ctx=surface.getContext('2d'),n=surface.width,s=n/418;
   if(phase!==miniPhase){greet=phase==='listening'&&(!miniPhase||miniPhase==='paused');miniPhase=phase;since=t}
+  if(full||phase==='preparing'||phase==='waiting'){
+   if(!fullImage){fullImage=new Image();fullImage.src='/avatar-full.png'}
+   if(!fullImage.naturalWidth)return;
+   const e=t-since,loop=(frames,ms)=>frames[Math.floor(e*1000/ms)%frames.length];
+   let tile=phase==='preparing'||phase==='waiting'?loop([16,17,18,18,18,16,17,18,18,19],330):
+    phase==='speaking'?(!lip?4:face==='joy'&&e%4<.65?12:face==='surprise'&&e<.5?13:lip===3||lip===5?5:6):
+    phase==='paused'||phase==='muted'?15:greet&&e<.85?14:e%4.2>4.06?2:
+    phase==='hearing'?loop([7,0,8,4],650):loop([0,1,3,7,4,11,0,9,10],800);
+   ctx.clearRect(0,0,n,n);
+   if(full)ctx.drawImage(fullImage,tile%4*512,Math.floor(tile/4)*512,512,512,0,0,n,n);
+   else{
+    ctx.fillStyle='#102629';ctx.fillRect(0,0,n,n);
+    ctx.drawImage(fullImage,tile%4*512+42,Math.floor(tile/4)*512,428,428,0,0,n,n);
+    for(let i=0;i<3;i++){
+     const lit=Math.floor(e*5)%3===i;
+     ctx.fillStyle=lit?'#86efd4':'#416261';ctx.beginPath();
+     ctx.arc(n*(.42+.08*i),n*.9,n*(lit?.026:.015),0,2*Math.PI);ctx.fill();
+    }
+   }
+   return;
+  }
   const elapsed=t-since,cycle=elapsed%22,nod=elapsed%4.8;
   let tile=phase==='muted'||t%4.1<.13?3:phase==='waiting'||phase==='preparing'?(t%5<2?0:2):
    phase==='hearing'?6:face==='joy'?4:face==='surprise'?7:face==='shy'||face==='care'||face==='sad'?8:face==='serious'?5:1;
@@ -294,7 +379,7 @@ window.avatar=(()=>{
   }
   ctx.restore();
  }
- let watching=false,manual=false;
+
  function manualChat(){return opts.avatarWhen==='talk'&&!window.voiceTalk?.active?.()}
  function hide(){
   manual=false;
@@ -302,47 +387,44 @@ window.avatar=(()=>{
   opts.voicePet='off';$('voicePet').checked=false;
   localStorage.setItem('prefs',JSON.stringify(opts));sync(true);
  }
- async function watchHidden(){
-  if(watching)return;
-  watching=true;
-  try{
-   while(toggle.getAttribute('aria-pressed')==='true'&&!leaving){
-    const result=await api('avatar-hidden');
-    if(result.hidden===true){hide();return}
-    if(result.hidden!==false)return;
-   }
-  }catch{}finally{watching=false}
- }
  function sync(force=false){
   // Manual display in text chat lasts until the next voice session or reload.
   const textChat=manualChat();
   if(!textChat)manual=false;
   const on=textChat?manual:opts.voicePet!=='off';
-  const reveal=on&&toggle.getAttribute('aria-pressed')==='false'&&toggle.textContent!=='アバター';
   if(toggle.getAttribute('aria-pressed')!==String(on)||toggle.textContent==='アバター'){toggle.setAttribute('aria-pressed',String(on));toggle.textContent='アバター '+(on?'オン':'オフ')}
   const task=speech&&speech.index>=0&&speech.playing&&!speech.held&&!speech.audio.paused?speech:null;
-  const always=opts.avatarWhen!=='talk';
-  const phase=!on?'':leaving?((always||manual)&&opts.closeTray&&opts.avatarMinimized?'idle':''):task?'speaking':status||(config?.desktop?'idle':'');
+  let phase=on&&!leaving&&!document.hidden?(task?'speaking':status||'idle'):'';
   const title=on?'アバターを隠す':textChat?'アバターを一時的に表示':'アバターを表示';
   if(toggle.title!==title){toggle.title=title;toggle.setAttribute('aria-label',title)}
   const face=opts.petEmotion?(task?.face||mood):'';
   const track=task?.lips||'',position=task?.audio.currentTime||0,rate=task?.audio.playbackRate||1;
-  const popup=!leaving&&mini?.isConnected;
-  if(popup){mini.hidden=!phase;if(!phase)mini.nextSibling.hidden=true}
-  if(popup&&phase)draw(performance.now()/1000,phase,face,Number(track[Math.floor(position*25)]||0));
-  const active=phase&&!popup,skin=active?'plush':'off';
-  const key=[skin,phase,face,task?.url,rate,opts.avatarSize,opts.avatarTop,opts.avatarMinimized].join('|');
-  if(timer){timerWindow.clearTimeout(timer);timer=0}
-  // Keep animation on the visible window's clock while the main page is hidden.
-  timerWindow=popup?mini.ownerDocument.defaultView:window;
-  if(phase&&(popup||phase!=='idle'))timer=timerWindow.setTimeout(()=>sync(),popup?50:task?800:6000);
-  if(!config?.desktop||!force&&!reveal&&last===key&&Date.now()-sentAt<(task?700:5500))return;
-  if(!force&&!reveal&&!last&&!phase){last=key;return}
-  last=key;sentAt=Date.now();
-  const seq=++latest;
-  const data={skin,phase:active?phase:'',face,track,position,rate,size:opts.avatarSize,top:opts.avatarTop,showMinimized:opts.avatarMinimized,reveal,seq,epoch:performance.timeOrigin};
-  fetch('/pet',{method:'POST',headers:{'Content-Type':'application/json','X-Session':session},body:JSON.stringify(data),keepalive:true})
-   .then(r=>r.json()).then(r=>{if(seq===latest&&r.size)updateSize(r.size);if(active&&r.ok&&seq===latest)void watchHidden();if((r.error||r.ok===false)&&seq===latest)notice('アバターを表示できません。')}).catch(()=>{if(seq===latest){last='';if(active)notice('アバターを表示できません。アプリを開き直してください。')}});
+  if(choice.value!==opts.avatarStyle)choice.value=opts.avatarStyle;
+  const thinking=window.voiceTalk?.thinking?.()&&!task;
+  full=!!(!leaving&&window.voiceTalk?.active?.()&&opts.avatarStyle==='full');
+  if(phase==='waiting'&&!thinking)phase='hearing';
+  const px=full?opts.fullSize:opts.avatarSize;
+  const mode=!phase?'off':full?'full':'round';
+  if(area.dataset.mode!==mode||area.dataset.size!==String(px)){
+   if(area.dataset.mode!==mode){tools.hidden=true;drag=null;miniPhase=''}
+   area.dataset.mode=mode;area.dataset.size=px;
+   area.hidden=!phase;area.classList.toggle('round',!full);
+   space.hidden=mode!=='round';
+   space.style.setProperty('--portrait-height',(px+12)+'px');
+   canvas.title=full?'ドラッグで移動・右クリックで設定':'右クリックで設定';
+   canvas.setAttribute('aria-label',full?'全身アバター':'丸型アバター');
+   placeBody();
+  }
+  clearTimeout(timer);
+  if(!phase)return;
+  if(!full&&!sprite){
+   sprite=new Image();gestures=new Image();
+   sprite.src='/avatar.png';gestures.src='/avatar-gestures.png';
+  }
+  const lip=Number(track[Math.floor(position*25)]||0);
+  area.dataset.phase=phase;area.dataset.face=face;area.dataset.lip=lip;
+  draw(performance.now()/1000,phase,face,lip);
+  timer=setTimeout(sync,task?40:80);
  }
  toggle.onclick=()=>{
   if(toggle.getAttribute('aria-pressed')==='true'){hide();return}
@@ -350,26 +432,5 @@ window.avatar=(()=>{
   opts.voicePet='plush';$('voicePet').checked=true;
   localStorage.setItem('prefs',JSON.stringify(opts));sync(true);
  };
- return {sync,hide,envelope,manual:()=>manual,state(phase,face){status=phase;mood=face;sync()},mount(doc){
-  // The desktop renderer reads its own atlas. Decode a browser copy only in mini view.
-  miniPhase='';gestures=new Image();gestures.src='/avatar-gestures.png';
-  sprite=new Image();
-  sprite.onload=()=>{if(mini?.isConnected)sync(true)};
-  sprite.onerror=()=>notice('アバター画像を読み込めません。ミニ表示を開き直してください。');
-  sprite.src='/avatar.png';
-  mini=doc.createElement('canvas');mini.width=mini.height=360;mini.className='miniAvatar';mini.setAttribute('aria-label','会話アバター');doc.body.prepend(mini);
-  const slider=doc.createElement('input');
-  Object.assign(slider,{type:'range',min:'72',max:'640',value:String(opts.avatarSize),step:'1',hidden:true});
-  slider.setAttribute('aria-label','アバターの大きさ');slider.className='miniSlider';mini.after(slider);
-  const adjust=()=>{mini.style.width='min('+slider.value+'px, 86vw, calc(100dvh - 132px))';slider.title=slider.value+' px'};
-  slider.oninput=adjust;adjust();
-  slider.onchange=()=>{updateSize(+slider.value);if(config.desktop)api('avatar-size',{size:+slider.value}).catch(()=>{})};
-  mini.tabIndex=0;mini.setAttribute('role','button');mini.title='大きさを調整';
-  mini.onclick=()=>{slider.hidden=!slider.hidden;if(!slider.hidden)slider.focus()};
-  mini.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();mini.click()}};
-  sync(true);
- },unmount(){
-  if(sprite)sprite.onload=sprite.onerror=null;
-  sprite=null;gestures=null;mini=null;sync(true);
- }};
+ return {sync,hide,envelope,manual:()=>manual,state(phase,face){status=phase;mood=face;sync()}};
 })();

@@ -57,3 +57,27 @@ body.talkMini .row{justify-content:center;flex-wrap:wrap}body.talkMini p{text-al
 #params #avatarSize,.miniSlider{accent-color:var(--accent);cursor:pointer;padding:0;width:min(40%,164px)}
 #sizeLabel{min-width:50px;text-align:right;font-variant-numeric:tabular-nums}
 .miniAvatar{cursor:pointer}.miniSlider{display:block;width:80%;margin:6px auto}
+
+/* Progress stays in the chat area, leaving the toolbar and composer usable. */
+#viewport{position:relative}
+#chatLoading:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin:auto;padding:12px;text-align:center;max-width:100%;overflow-wrap:anywhere}
+#chatLoading:not([hidden])~#welcome{display:none}
+#chatLoading:not([hidden]):has(+#welcome[hidden]){position:sticky;top:10px;z-index:3;background:var(--card);border-radius:18px;flex-direction:row;flex-wrap:wrap;box-shadow:0 4px 20px #0002}
+#chatLoading small:empty{display:none}
+#chatLoading span{height:clamp(80px,22vh,164px);aspect-ratio:1;background:url('/avatar-full.png') 0 100% / 400% 500% no-repeat;animation:chatWork 3.6s steps(1,end) infinite}
+#chatLoading:has(+#welcome[hidden]) span{height:46px}
+#chatLoading strong,.waitingReply{display:flex;align-items:center;gap:9px}
+#chatLoading strong:before,.waitingReply:before,#picker button[aria-busy=true]:before{content:"";display:inline-block;width:1em;height:1em;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:chatSpin .85s linear infinite}
+@keyframes chatSpin{to{transform:rotate(1turn)}}
+@keyframes chatWork{0%,45%{background-position:0 100%}10%,55%{background-position:33.33333% 100%}20%,65%{background-position:66.66667% 100%}87%{background-position:100% 100%}}
+@media(prefers-reduced-motion:reduce){#chatLoading span,#chatLoading strong:before,.waitingReply:before,#picker button[aria-busy=true]:before{animation:none}}
+
+#chatPet{position:absolute;overflow:hidden;pointer-events:none;z-index:2}
+#bodySprite{position:absolute;pointer-events:auto;touch-action:none;cursor:grab;user-select:none}
+#bodySprite:active{cursor:grabbing}
+#bodyTools:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px;position:absolute;box-sizing:border-box;max-width:100%;max-height:100%;overflow:auto;padding:8px;background:#19232e;color:#eef5f6;border:1px solid #455a65;border-radius:12px;pointer-events:auto;font-size:13px}
+#bodyTools input{min-width:64px;width:114px;accent-color:#85e4cc}
+#bodyTools button{padding:6px;color:#effffa;background:#30464d;border-radius:7px}
+
+#portraitSpace{flex:0 1 var(--portrait-height);min-height:0;max-height:32%;pointer-events:none}
+#chatPet.round #bodySprite{border-radius:50%;cursor:default}

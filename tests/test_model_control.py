@@ -35,6 +35,33 @@ class ModelControl(unittest.TestCase):
         self.args = dict(endpoint="lm-lan", port=1234, model="new",
                          action="prepare", exclusive=True)
 
+    def test_remote_only_one_server(self):
+        refused = ValueError("offline")
+        refused.__cause__ = ConnectionRefusedError()
+        self.strata.side_effect = ValueError("helper")
+        with patch.object(app, "verify_strata", side_effect=refused):
+            self.active.return_value="strata"
+            self.lm.return_value=(dict(self.info,live=["new"],instances={"i":"new"}),"")
+            self.assertTrue(app.manage_models(dict(self.args, **{"from":"strata"}))["done"])
+            self.active.return_value="lm-lan"
+            self.assertTrue(app.manage_models(self.args)["done"])
+        self.strata.side_effect=None
+        self.lm.side_effect=refused
+        with patch.object(app,"verify_strata",return_value={"models":["old"]}):
+            self.assertTrue(app.manage_models(dict(self.args,endpoint="strata",port=47832,model="old",**{"from":"lm-lan"}))["done"])
+        self.post.assert_not_called()
+        with self.assertRaisesRegex(ValueError,"offline"):
+            app.manage_models(dict(self.args,exclusive=False))
+
+    def test_peer_errors_are_not_offline(self):
+        self.strata.side_effect = ValueError("helper")
+        for cause in (TimeoutError(), None):
+            err=ValueError("blocked")
+            err.__cause__=cause
+            with patch.object(app,"verify_strata",side_effect=err), self.assertRaisesRegex(ValueError,"blocked"):
+                app.manage_models(self.args)
+        self.post.assert_not_called()
+
     def test_no_cross_machine_unload(self):
         self.active.return_value="lm-local"
         self.assertTrue(app.manage_models(dict(self.args,endpoint="lm-local"))["done"])
@@ -62,6 +89,30 @@ class ModelControl(unittest.TestCase):
             app.manage_models(dict(self.args,options={"context_length":8192}))
         self.assertEqual(self.strata.call_count,1)
         self.strata.assert_called_with()
+        self.post.assert_not_called()
+
+    def test_send_to_resident_lm_during_strata_update(self):
+        self.info.update(live=["new"],instances={"i1":"new"})
+        self.strata.return_value.update(busy=True,live=[],instances={})
+        for options in ({},{"context_length":2048}):
+            reply=app.manage_models(dict(self.args,options=options))
+            self.assertEqual(reply,{"done":True,"reuseInstance":"i1"})
+        self.strata.assert_not_called()
+        self.post.assert_not_called()
+        # A reload, explicit picker action or a cold start still needs the interlock.
+        for extra in ({"action":"load"},{"loadNow":True}):
+            with self.assertRaisesRegex(ValueError,"処理中"):
+                app.manage_models(dict(self.args,**extra))
+        self.info.update(live=[],instances={})
+        with self.assertRaisesRegex(ValueError,"処理中"):
+            app.manage_models(self.args)
+        self.post.assert_not_called()
+
+    def test_reused_instance_disappeared_before_send(self):
+        self.info.update(model="new",live=[],instances={})
+        with self.assertRaisesRegex(ValueError,"解放または変更"):
+            app.generate(dict(job="test",model="new",reuseInstance="i1"),self.fail)
+        self.assertFalse(app.active)
         self.post.assert_not_called()
 
     def test_busy(self):

@@ -386,14 +386,14 @@
    const doc=mini.document;doc.title='Strata Chat 音声会話';
    const css=doc.createElement('link');css.rel='stylesheet';css.href=new URL('/style.css',location.href).href;doc.head.append(css);
    doc.body.className='talkMini';
-   const style=css.cloneNode();style.href=new URL('/studio.css',location.href).href;doc.head.append(style);avatar.mount(doc);
+   const style=css.cloneNode();style.href=new URL('/studio.css',location.href).href;doc.head.append(style);
    const line=doc.createElement('p');line.id='miniState';line.textContent=state.textContent;doc.body.append(line);
    const row=node('div','row');doc.body.append(row);
    for(const [id,title] of [['talkMute','ミュート'],['talkCut','中断'],['talkCommit','送信'],['voiceTalk','終了']]){
     const b=doc.createElement('button');b.textContent=title;
     b.onclick=()=>{$(id).click();if(id==='talkMute')b.textContent=$(id).textContent};row.append(b);
    }
-   mini.addEventListener('pagehide',()=>{avatar.unmount();mini=null;checkBackground()},{once:true});
+   mini.addEventListener('pagehide',()=>{mini=null;checkBackground()},{once:true});
   }catch{notice('ミニ表示を開けませんでした。音声会話はこの画面で続けられます。')}
  };
  const foregroundOnly=()=>!opts.backgroundTalk&&(!mini||mini.closed);
@@ -416,7 +416,7 @@
   }finally{s.windowWatch=null}
  }
  window.voiceTalk={
-  active:()=>!!session,stop,prepare:prepareVoice,configure:()=>{checkBackground();if(session){
+  active:()=>!!session,thinking:()=>!!session?.output&&!session.output.played&&!session.muted,stop,prepare:prepareVoice,configure:()=>{checkBackground();if(session){
    if(opts.talkMode==='wait'&&session.output){discard(session);resume(session)}
    configure();syncPet();keep(session);
   }},
