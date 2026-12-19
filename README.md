@@ -6,6 +6,8 @@
 
 [Windows 版をダウンロード（StrataChat-Setup.exe）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest/download/StrataChat-Setup.exe)　｜　[リリース情報・SHA256](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/latest)
 
+**[15人の声をまとめて聴く（1分02秒・MP3）](https://raw.githubusercontent.com/ukr8b3g-cmyk/Strata-Chat-Remote/main/docs/voice-samples/all.mp3)**　｜　[名前から選んで聴く（各3〜5秒）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/tree/main/docs/voice-samples)
+
 **LM Studio をお使いの方へ**　すでに会話モデルがあれば、そのまま使えます。初めての方は [LM Studio](https://lmstudio.ai/) の「Model Search」で [LFM3 1.7B（AtomicChat の Uncensored 版）](https://huggingface.co/AtomicChat/LFM3-1.7B-Uncensored-GGUF/blob/main/LFM3-1.7B-Uncensored-AD-Q6_K.gguf) や [Qwen3.5 2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/main/Qwen3.5-2B-Q4_K_S.gguf) などから **1つだけ** 選び、モデルを動かす PC にダウンロードしてください。
 
 **会話モデルは別途用意します。** 本体のインストール時に大容量のモデルを自動取得することはありません。マイク入力・読み上げ用のモデルは、必要なときに「接続設定 → 音声機能と診断」で選び、「追加・修復」を押すとアプリが取得します。
