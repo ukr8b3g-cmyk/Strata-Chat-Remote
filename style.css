@@ -58,12 +58,15 @@ footer{padding:8px 24px 14px;flex:none}
 textarea{resize:vertical;display:block;width:100%}
 #prompt{font-size:16px;resize:none;min-height:56px;max-height:27vh;padding:2px 5px;outline:none;line-height:1.7}
 .bar{gap:6px;margin-top:7px;color:var(--dim)}
+.bar label:has(#talkBackchannel){font-size:13px;white-space:nowrap;flex:none}
+#talkBackchannel{width:auto}
 .select{gap:4px;padding:4px 7px;border-radius:7px}
 select{padding:2px;background:var(--card);font-size:13px}
 #send{border-radius:12px;width:39px;height:39px}
 #send svg{height:22px;width:22px}
 .hint{margin:8px 6px 0;font-size:12px;color:var(--dim);justify-content:space-between;flex-wrap:wrap;gap:3px}
 #bottom{position:absolute;left:50%;bottom:calc(100% + 9px);transform:translateX(-50%);border-radius:50%;background:var(--card);border:1px solid var(--line)}
+#notice.hintText{color:var(--dim)}
 #notice{margin:0 3px 9px;color:var(--danger);font-size:13px}
 article{padding:0 12px}
 .msg{margin:29px 0;font-size:16px;overflow-wrap:anywhere;line-height:1.86}
@@ -149,10 +152,10 @@ footer{padding:6px 10px}
 .bar{gap:3px}
 }
 @media(max-height:660px){.thumb img{height:46px;width:55px}#prompt{max-height:16vh}}
-#web{font-size:13px;gap:5px;padding:7px 9px;white-space:nowrap;flex:none;border-radius:10px}
+#webLoop,#web{font-size:13px;gap:5px;padding:7px 9px;white-space:nowrap;flex:none;border-radius:10px}
 #web svg{width:16px;height:16px}
-#web[aria-pressed=true]{background:var(--tint);color:var(--accent)}
-#web span{font-size:11px}
+#webLoop[aria-pressed=true],#web[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+#webLoop span,#web span{font-size:11px}
 .user .text a{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--dim);user-select:text}
 .user .text a:hover{color:var(--accent)}
 .references{padding:10px 14px;background:var(--card);border-radius:12px;margin-top:14px;font-size:14px;line-height:1.65}
@@ -160,8 +163,14 @@ footer{padding:6px 10px}
 .references a{display:block;color:var(--accent);text-decoration:none;padding-top:6px}
 .references a:hover{text-decoration:underline}
 .references a small{margin-left:8px}
+.references:not([open]){padding:5px 11px;width:fit-content;max-width:100%}
+.references summary{cursor:pointer;font-size:13px;color:var(--accent);font-variant-numeric:tabular-nums}
+.references[open] summary{margin-bottom:6px}
+.references a{overflow-wrap:anywhere}
+.text a.sourceNumber{font-size:.86em;color:var(--accent);margin-inline:2px;text-decoration:none}
+.text a.sourceNumber:hover{text-decoration:underline}
 @media(max-width:530px){
-#web{font-size:12px;padding:6px 4px;gap:3px}
+#webLoop,#web{font-size:12px;padding:6px 4px;gap:3px}
 #count{display:none}
 .select{padding:3px}
 .select svg{display:none}
@@ -256,16 +265,22 @@ footer{padding:6px 10px}
 #params .fields h3{scroll-margin:8px}
 #talkLog{white-space:pre-wrap;max-height:170px;overflow:auto;font:inherit}
 #usage{padding:6px;color:var(--dim);font-size:12px}
-body.talkMini{display:block;padding:10px;overflow:auto}
-body.talkMini #voicePanel{max-height:none}
-body.talkMini #talkMini{display:none}
 #pendingRow{font-size:.9rem;padding:4px}
 \n#usage{white-space:pre-line}\n
 #talkBox:has([data-phase=preparing]) #voiceTalkState{color:#ce933e}
 #params .row:has(input[type=checkbox]){flex-wrap:nowrap}
 #voicePanel label{white-space:nowrap}
-#compose:has(#voiceTalk[aria-pressed=true]) #prompt:placeholder-shown:not(:focus){min-height:30px;height:30px}
-@media(min-width:900px){#voicePanel .row:nth-child(2) label:last-of-type{margin-left:auto}}
+#compose:has(#talkEntry:not([hidden])) :is(#prompt,#mic,#attach,#send,#count,#voiceTools,#pictures){display:none}
+#talkEntry{display:flex;align-items:center;gap:6px}
+#talkText{flex:1;min-width:0;color:var(--ink);background:var(--side);border:1px solid var(--line);border-radius:9px;height:33px;padding:4px 10px;font-size:14px}
+#talkText:focus{outline:1px solid var(--accent)}
+#talkEntry button{flex:none;min-height:33px;padding:4px 11px;font-size:13px;border-radius:9px}
+#talkSend{background:var(--accent);color:var(--side);font-weight:600}
+#talkEntry #talkCut{border:1px solid currentColor;color:var(--danger)}
+#talkEntry #talkCut:hover{background:color-mix(in srgb,var(--danger) 12%,transparent)}
+#talkUrlHint{display:block;color:var(--dim);margin:4px 2px}
+footer:has(#talkEntry:not([hidden])) #keys{display:none}
+
 
 #messages.generating [data-edit]{display:none}
 

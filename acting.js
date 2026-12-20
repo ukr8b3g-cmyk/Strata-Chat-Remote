@@ -161,7 +161,7 @@ const acting=(()=>{
   if(m.wall_ms>0&&m.audio_ms>0)lines.push('合成速度　'+(m.audio_ms/m.wall_ms).toFixed(2)+'倍');
   $('voiceReport').textContent=lines.join('\n');
  }
- return {report,defaults,read,fill,update,people,moods,decide,pronunciation,cast,quietReply,spokenLine};
+ return {report,defaults,read,fill,update,people,moods,detect,decide,pronunciation,cast,quietReply,spokenLine};
 })();
 
 window.addEventListener('DOMContentLoaded',()=>{

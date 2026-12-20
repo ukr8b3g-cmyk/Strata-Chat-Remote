@@ -20,6 +20,7 @@ import switch_client
 import desktop
 import media
 import web_lookup
+import agent_loop
 import local_tts
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -244,6 +245,7 @@ def verify(args):
             c.execute("UPDATE connection_choice SET name=? WHERE id=1", (name,))
             if previous == "lm-local" and name != previous:
                 data["leftLocal"] = True
+        agent_loop.invalidate()
         data["profiles"] = profiles()
     return dict(data, endpoint=name)
 
@@ -428,6 +430,8 @@ def manage_models(args):
             raise ValueError("接続先が変わりました。一覧を更新してください。")
         if action not in ("prepare","load","unload"):
             raise ValueError("操作を確認してください。")
+        if action in ("load","unload"):
+            agent_loop.invalidate()
         strata_port, secret, strata_host, pair = config()
         same = host==strata_host
         lm_name = name if lm else ("lm-local" if host=="127.0.0.1" else "lm-lan")
@@ -554,15 +558,11 @@ def manage_models(args):
 
 def stop(job):
     with LOCK:
-        entry = active.get(job)
-        if entry:
-            event, sock = entry
-            event.set()
-            if sock:
-                try:
-                    sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+        control = active.get(job)
+        if control:
+            control.cancel()
+    if control:
+        control.finished.wait(.5)
 
 
 def picture(c, digest):
@@ -584,25 +584,38 @@ def with_images(messages):
 
 def generate(args, emit):
     job = args["job"]
-    cancel = threading.Event()
+    cancel = agent_loop.Control()
     with LOCK:
         if active or model_lock.locked():
             raise ValueError("別の回答を生成中です。完了後にもう一度お試しください。")
-        active[job] = (cancel, None)
-    client = None
+        active[job] = cancel
+    client = research = usage = None
+    spec = args.get("agent") or {}
+    loop = isinstance(spec, dict) and spec.get("enabled") is True
+    if loop and spec.get("hold") is True:
+        cancel.pause(True,0)
+    original_emit = emit
+
+    def emit(event):
+        cancel.check()
+        original_emit(event)
+
     try:
         name = active_endpoint()
         if args.get("endpoint", name) != name:
             raise ValueError("接続先が変わりました。画面を開き直してください。")
         lm = name != "strata"
+        # Inventory is read-only. A slow LAN probe must not keep an interrupted
+        # investigation in the single active slot while the user asks again.
+        def inventory():
+            request={"model":args.get("model")}
+            return lm_verify(name,request,strict=True) if lm else (verify_strata(request),None)
+        selected, key = cancel.run(inventory) if loop else inventory()
         if lm:
-            selected, key = lm_verify(name, {"model": args.get("model")}, strict=True)
             selected["endpoint"] = name
             reuse = args.get("reuseInstance")
             if reuse and selected["instances"].get(reuse)!=selected["model"]:
                 raise ValueError("LM Studio のモデルが解放または変更されました。もう一度送信してください。")
-        else:
-            selected = verify_strata({"model": args.get("model")})
         if not selected["model"]:
             raise ValueError("モデル画面で Strata のモデルを読み込んでください。")
         if args.get("exclusive") and lm and (any(m != selected["model"] for m in selected["live"]) or len(selected["instances"])>1):
@@ -626,18 +639,11 @@ def generate(args, emit):
         context = selected["contexts"].get(selected["model"])
         if not limit or (context and limit >= context):
             del body["max_tokens"]
-        url_images = []
-        if args.get("web"):
-            try:
-                url_images = web_lookup.enrich(body["messages"], args["web"], emit, cancel)
-            except web_lookup.LookupFailure as exc:
-                emit({"error": str(exc), "webError": True})
-                return
-            if cancel.is_set():
-                return
+        inference_id = selected["model"]
         if lm:
-            client, headers = lm_connect(selected["host"], selected["port"], key)
-            client.connect()
+            matches = [iid for iid, mid in selected["instances"].items() if mid == inference_id]
+            if matches and inference_id not in matches:
+                inference_id = matches[0]
             options = selected["reasoning"][selected["model"]]
             if not options:
                 body.pop("reasoning_effort", None)
@@ -646,12 +652,76 @@ def generate(args, emit):
             body["ttl"] = 300
         else:
             port, secret, host, _ = config()
-            client, headers = connect(host, port, protect(secret, True) if secret else "", 8)
-        client.sock.settimeout(300)
-        with LOCK:
-            if cancel.is_set():
+            key = protect(secret, True) if secret else ""
+
+        def open_model(deadline=None):
+            cancel.check(deadline, True)
+            timeout = min(6, max(.05,deadline-time.monotonic())) if deadline else 8
+            if lm:
+                conn, headers = lm_connect(selected["host"], selected["port"], key)
+                conn.timeout = timeout
+                conn.connect()
+            else:
+                conn, headers = connect(host, port, key, timeout)
+            try:
+                cancel.check(deadline, True)
+                cancel.track(conn.sock)
+                conn.sock.settimeout(max(.05,deadline-time.monotonic()) if deadline else 300)
+                return conn, headers
+            except Exception:
+                conn.close()
+                raise
+
+        def decide(messages, tools, deadline, *, review=False):
+            request = dict(model=inference_id, stream=False, messages=messages, temperature=.1, max_tokens=192)
+            if "reasoning_effort" in body:
+                request["reasoning_effort"]="none"
+            if review:
+                request.update(reasoning_effort=body["reasoning_effort"],max_tokens=512,temperature=.4,repeat_penalty=1.1)
+            if tools:
+                request["tools"]=tools
+            conn, headers = open_model(deadline)
+            sock = conn.sock
+            try:
+                cancel.check(deadline, True)
+                conn.request("POST","/v1/chat/completions",json.dumps(request,ensure_ascii=False).encode(),headers)
+                response=conn.getresponse()
+                if response.status in (400,404,415,422,501):
+                    raise agent_loop.ProtocolError
+                if response.status!=200:
+                    raise ValueError((lm_error if lm else error_status)(response.status))
+                return json.loads(response.read(512000))
+            except TimeoutError:
+                raise agent_loop.Expired from None
+            finally:
+                cancel.forget(sock)
+                conn.close()
+
+        url_images = []
+        query = args.get("web")
+        if isinstance(spec,dict) and (spec.get("webAllowed") is False or spec.get("scope")=="none"):
+            query=None
+        if loop:
+            identity=(name,selected["host"],selected["port"],inference_id,context,tuple(selected.get("live",[])))
+            research=agent_loop.Research(args,cancel,emit,decide,identity,context)
+            research.compact_review=bool(lm and 'lfm3' in selected['model'].lower().replace('lfm-3','lfm3'))
+            research.split_thinking=bool(research.deep and research.compact_review
+                                         and body.get('reasoning_effort') not in (None,'none'))
+            result=research.prepare(body)
+            query=spec.get("urls") if result=="legacy" else None
+            if not result and not research.plans:
+                research=None
+        if query:
+            try:
+                # A cancelled legacy fetch cannot proceed to another provider or a redirect.
+                url_images = cancel.run(lambda:web_lookup.enrich(body["messages"], query, emit, cancel), network=loop)
+            except web_lookup.LookupFailure as exc:
+                emit({"error": str(exc), "webError": True})
                 return
-            active[job] = (cancel, client.sock)
+        if research:
+            research.progress("answer","回答を作成中")
+        citations=agent_loop.Citations(research.info["sources"]) if research and research.info else None
+        client, headers = open_model()
         visual = bool(url_images) or any(m.get("images") for m in body["messages"])
         with_images(body["messages"])
         if url_images:
@@ -659,12 +729,8 @@ def generate(args, emit):
             if isinstance(last["content"], str):
                 last["content"] = [{"type": "text", "text": last["content"]}]
             last["content"][1:1] = [{"type": "image_url", "image_url": {"url": url}} for url in url_images]
-        inference_id = selected["model"]
-        if lm:
-            matches = [iid for iid, key in selected["instances"].items() if key == inference_id]
-            if matches and inference_id not in matches:
-                inference_id = matches[0]
         body.update(model=inference_id, stream=True, stream_options={"include_usage": True})
+        cancel.check(None,True)
         client.request("POST", "/v1/chat/completions", json.dumps(body, ensure_ascii=False).encode(), headers)
         response = client.getresponse()
         if lm and response.status != 200:
@@ -675,7 +741,7 @@ def generate(args, emit):
             raise ValueError(f"画像を含む会話を処理できません。StrataのVision設定、画像サイズ、会話の長さを確認してください。(HTTP {response.status})")
         if response.status != 200:
             raise ValueError(error_status(response.status))
-        finished = False
+        finished = wrote = exhausted = False
         for line in response:
             if cancel.is_set():
                 return
@@ -697,11 +763,39 @@ def generate(args, emit):
             choice = (obj.get("choices") or [{}])[0]
             delta = choice.get("delta") or {}
             finished |= bool(choice.get("finish_reason"))
-            emit({"text": delta.get("content"), "thinking": delta.get("reasoning_content") or delta.get("reasoning"),
+            usage = obj.get("usage") or usage
+            piece = delta.get("content")
+            wrote |= bool(piece and piece.strip())
+            exhausted |= choice.get('finish_reason')=='length'
+            if citations and piece:
+                piece=citations.push(piece)
+            emit({"text": piece, "thinking": delta.get("reasoning_content") or delta.get("reasoning"),
                   "usage": obj.get("usage"), "reason": choice.get("finish_reason")})
         if not finished and not cancel.is_set():
             raise ValueError("受信が途中で切れました。再生成してください。")
+        if (lm and research and research.info and research.info['sources'] and exhausted
+                and not wrote and not visual and body.get('reasoning_effort') not in (None,'none')):
+            # One bounded retry on exactly the same evidence. No second search.
+            cancel.check(None,True)
+            try:
+                result=decide(body['messages'],None,time.monotonic()+30)
+            except (agent_loop.Expired,agent_loop.ProtocolError) as exc:
+                raise ValueError('思考が上限に達しました。思考をオフにして再生成してください。') from exc
+            choice=result['choices'][0]
+            piece=choice['message'].get('content')
+            if not piece:
+                raise ValueError('本文を生成できませんでした。思考をオフにして再生成してください。')
+            emit(dict(text=citations.push(piece),reason=choice.get('finish_reason') or 'stop',usage=result.get('usage'),
+                      citationWarning='思考が上限に達したため、同じ資料から思考オフで再回答しました。'))
+        if citations:
+            tail=citations.push(final=True)
+            if tail:
+                emit({"text":tail})
+            if citations.invalid:
+                emit({"citationWarning":"一致しない出典番号やリンクを除きました。"})
         emit({"done": True})
+    except agent_loop.Cancelled:
+        return
     except (OSError, http.client.HTTPException) as exc:
         if cancel.is_set():
             return
@@ -712,7 +806,17 @@ def generate(args, emit):
         if client:
             client.close()
         with LOCK:
-            active.pop(job, None)
+            if active.get(job) is cancel:
+                active.pop(job, None)
+        cancel.finished.set()
+        if research and spec.get("diagnostics") is True:
+            try:
+                with (DATA/"web-research.jsonl").open("a",encoding="utf8") as log:
+                    log.write(json.dumps(dict(steps=research.trace,elapsedMs=research.elapsed(),
+                        reason="cancelled" if cancel.is_set() else research.reason,
+                        **agent_loop.counts(usage)),ensure_ascii=False)+"\n")
+            except OSError:
+                pass
 
 
 def resources():
@@ -885,7 +989,7 @@ def dispatch(route, args):
         host, port, secret = endpoint(name)
         pair = config()[3]
         with db() as c:
-            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarSizes=[window.prefs.get(k) for k in ("petSize","fullPetSize")] if window else [],autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
+            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarSizes=[window.prefs.get(k) for k in ("petSize","fullPetSize")] if window else [],autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), agentLoop=True, web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
     if route == "/save":
         chat = args["chat"]
         refs = {}
@@ -925,6 +1029,11 @@ def dispatch(route, args):
             else:
                 c.execute("UPDATE lm_endpoints SET secret='' WHERE name=?", (name,))
         return {"profiles": profiles()}
+    elif route == "/research-hold":
+        with LOCK:
+            control = active.get(args["job"])
+            if control and type(args.get("seq")) is int:
+                control.pause(args.get("hold") is True,args["seq"])
     elif route == "/stop":
         stop(args["job"])
     else:
@@ -948,7 +1057,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
 
     def do_GET(self):
-        files = {"/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-full.png":("avatar-full.png","image/png"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
+        files = {"/avatar-actions.png":("avatar-actions.png","image/png"), "/companion.js":("companion.js","application/javascript"), "/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-full.png":("avatar-full.png","image/png"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
                  "/topic.js": ("topic.js", "application/javascript"),
                  "/media.js": ("media.js", "application/javascript"),
                  "/voice_talk.js": ("voice_talk.js", "application/javascript"),

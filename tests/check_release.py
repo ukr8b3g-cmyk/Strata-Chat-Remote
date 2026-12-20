@@ -31,7 +31,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             assert 'pet-white.png' not in paths
             assert {p for p in paths if p.endswith(('.mp3','.flac'))}=={'voices/miu.mp3'}
             assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
-            for asset in ['native/irodori-cpu.exe','native/Setup.ps1','native/voices.json','native/LICENSE','native/NOTICE.md','native/UNICODE-LICENSE.txt','haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','avatar-full.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','topic.js','extras.js','index.html','style.css']:
+            for asset in ['native/irodori-cpu.exe','native/Setup.ps1','native/voices.json','native/LICENSE','native/NOTICE.md','native/UNICODE-LICENSE.txt','haas15/speech.dll','haas15/speech-vulkan.dll','haas15.txt','models.json','haas_gguf.py','components.py','media.py','media.js','setup.js','avatar.png','avatar-full.png','studio.js','studio.css','voice_bank.py','pet.py','pet-beret.png','acting.js','voice_talk.js','local_tts.py','cpu_voice.py','app.js','topic.js','app.py','agent_loop.py','web_lookup.py','companion.js','avatar-actions.png','extras.js','index.html','style.css']:
                 assert z.read(asset)==Path(asset).read_bytes()
         assert {p for p in paths if p.lower().endswith('.wav')}==voices
         assert len({hashlib.sha256(z.read(p)).digest() for p in voices})==len(voices)
@@ -55,7 +55,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
                 for payload in (original,original.replace(b'\x00',b'')):
                     assert not re.search(rb'192\.168\.0\.(?!0/16\b)\d+\b',payload),path
         screens={p for p in paths if p.startswith('docs/images/')}
-        assert len(screens)==19 and {'docs/images/title.png','docs/images/model-quick.png','docs/images/settings-search.png','docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
+        assert len(screens)==24 and {'docs/images/title.png','docs/images/model-quick.png','docs/images/settings-search.png','docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
         for image in screens:
             assert z.read(image)==Path(image).read_bytes(),image
         assert '## インストール' in z.read('README.md').decode()

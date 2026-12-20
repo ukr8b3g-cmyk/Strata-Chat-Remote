@@ -52,8 +52,8 @@ function Check-Links([string]$Title='Strata Chat Remote') {
   $link=$shell.CreateShortcut($linkPath)
   if($link.TargetPath -ne $exe -or $link.WorkingDirectory -ne "$dir\app"){throw 'shortcut'}
  }
- if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.7'){throw 'Wrong package version'}
- Record-Test "PASS $Title v0.2.7 desktop + Start"
+ if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.8'){throw 'Wrong package version'}
+ Record-Test "PASS $Title v0.2.8 desktop + Start"
 }
 $url='http://127.0.0.1:49373'
 function Check-Chat {
@@ -65,6 +65,11 @@ function Check-Chat {
  $script:headers=@{Origin=$url;'X-Session'=$Matches[1]}
  $init=Invoke-RestMethod "$url/init" -Headers $headers -Method Post -ContentType 'application/json' -Body '{}'
  if(!$init.desktop -or $init.saved){throw 'init failed'}
+ if(!$init.agentLoop -or $html -notmatch '<button type="button" id="webLoop"'){throw 'Research toggle missing'}
+ foreach($asset in 'companion.js','avatar-actions.png'){
+  if((Invoke-WebRequest "$url/$asset" -UseBasicParsing).RawContentLength -lt 1000){throw "Asset missing: $asset"}
+ }
+ Record-Test 'PASS research toggle, companion and avatar actions'
  Record-Test 'PASS bundled runtime, empty initial settings'
  for($i=0;$i -lt 80;$i++){
   $handle=[GuestWindow]::FindWindow('Chrome_WidgetWin_1','Strata Chat Remote')

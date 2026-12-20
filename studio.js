@@ -101,7 +101,7 @@
   $('designUpdate').hidden=!p;
   dialog.showModal();dialog.querySelector('.fields').scrollTop=0;
  }
- $('designVoice').onclick=()=>open(false);$('editDesign').onclick=()=>open(true);
+ $('newVoicePreset').onclick=$('designVoice').onclick=()=>open(false);$('editDesign').onclick=()=>open(true);
  dialog.onclose=stop;
  dialog.addEventListener('input',e=>{
   if(e.target.id!=='designName')invalidate();
@@ -176,6 +176,7 @@
   localStorage.removeItem(key());delete drafts[id];remember();
   desk.library(id);preset.onchange();dialog.close();
   $('voiceStoreInfo').textContent=d.name+' を登録しました。設定画面の「保存」で会話に適用します。';
+  if(!$('pref-voice').hidden)$('ttsPreviewStatus').textContent=$('voiceStoreInfo').textContent;
  }
  $('designSave').onclick=guard(()=>save(false));$('designUpdate').onclick=guard(()=>save(true));
  const zipNote=t=>$('zipNote').textContent=t;
@@ -230,7 +231,14 @@ window.avatar=(()=>{
   opts.avatarStyle=choice.value;
   localStorage.setItem('prefs',JSON.stringify(opts));sync(true);
  };
- let fullImage=null,full=false;
+ let fullImage=null,fullReady=false,full=false;
+ // Decode the desk sheet during input. A first drawImage on an undecoded
+ // 2048×2560 PNG can block the same thread that schedules the first TTS chunk.
+ function prepareDesk(){
+  if(fullImage)return;
+  fullImage=new Image();fullImage.decoding='async';fullImage.src='/avatar-full.png';
+  fullImage.decode().then(()=>{fullReady=true}).catch(()=>{fullReady=!!fullImage.naturalWidth});
+ }
  function updateFull(px){
   if(!Number.isInteger(px)||px<72||px>640)return;
   opts.fullSize=px;
@@ -243,7 +251,7 @@ window.avatar=(()=>{
   if(!$('settings').open){size.value=px;size.oninput()}
  }
  let status='',mood='',timer=0,manual=false;
- let sprite=null,gestures=null,miniPhase='',since=0,greet=false;
+ let sprite=null,actions=null,gestures=null,miniPhase='',since=0,greet=false;
  const coords=[[262,265],[229,263],[278,263],[230,683-418],[230,683-418],[232,685-418],[260,1099-836],[230,1101-836],[241,1117-836],[263,264],[262,264],[257,269],[291,254],[243,267],[243,263],[249,318],[274,262],[244,289]];
  // Analyze actual PCM at 25 Hz. The playhead, not the synthesis clock, drives lips.
  function envelope(bytes){
@@ -284,13 +292,20 @@ window.avatar=(()=>{
   const y=full?pad+(h-side-2*pad)*anchor[1]:(space.offsetHeight-side)/2;
   Object.assign(area.style,{left:view.offsetLeft+'px',top:(full?view:space).offsetTop+'px',width:w+'px',height:h+'px'});
   Object.assign(canvas.style,{left:x+'px',top:y+'px',width:side+'px',height:side+'px'});
+  const badge=$('petBadge');
+  if(!badge.hidden){
+   const width=badge.offsetWidth,height=badge.offsetHeight;
+   const top=full&&y+side+height>h&&y>height?y-height:y+side-(full?6:16);
+   badge.style.left=Math.max(0,Math.min(x+side/2-width/2,w-width))+'px';
+   badge.style.top=Math.max(0,Math.min(top,h-height))+'px';
+  }
   if(!tools.hidden){
    tools.style.left=Math.max(0,Math.min(x+side/2-tools.offsetWidth/2,w-tools.offsetWidth))+'px';
    tools.style.top=Math.max(0,Math.min(y+side,h-tools.offsetHeight))+'px';
   }
  }
  const observer=new ResizeObserver(placeBody);
- observer.observe(space);observer.observe(view);observer.observe(view.parentElement);
+ observer.observe($('petBadge'));observer.observe(space);observer.observe(view);observer.observe(view.parentElement);
  canvas.onpointerdown=e=>{
   if(e.button!==0)return;
   tools.hidden=true;
@@ -327,24 +342,45 @@ window.avatar=(()=>{
  };
  $('bodySmall').onclick=()=>{choice.value=full?'small':'full';choice.onchange()};
  $('bodyHide').onclick=()=>hide();
+ const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
  function draw(t,phase,face,lip){
   const surface=canvas;
   if(!surface?.isConnected||(!full&&!sprite?.naturalWidth))return;
   const ctx=surface.getContext('2d'),n=surface.width,s=n/418;
   if(phase!==miniPhase){greet=phase==='listening'&&(!miniPhase||miniPhase==='paused');miniPhase=phase;since=t}
-  if(full||phase==='preparing'||phase==='waiting'){
-   if(!fullImage){fullImage=new Image();fullImage.src='/avatar-full.png'}
-   if(!fullImage.naturalWidth)return;
+  const action=companion.animation(t);
+  const expressive=opts.reactions!=='off'&&!reduceMotion.matches;
+  const subtle=opts.reactions==='quiet';
+  const active=phase==='speaking'||phase==='hearing'||phase==='muted';
+  const reading=action==='read'&&!active;
+  const listening=phase==='hearing'&&t-since>.18;
+  if(!full&&expressive&&actions?.naturalWidth&&(reading||listening)){
+   const w=actions.naturalWidth/2,h=actions.naturalHeight/2;
+   const beat=(t-since)%(subtle?4.6:2.9);
+   const alternate=reading?beat>1.95:beat>1.12&&beat<1.42;
+   ctx.fillStyle='#102629';ctx.fillRect(0,0,n,n);
+   ctx.drawImage(actions,alternate?w:0,reading?h:0,w,h*.962,0,n*.025,n,n*.99);
+   surface.dataset.pose=reading?'read':'listen';
+   return;
+  }
+  if(surface.dataset.pose)delete surface.dataset.pose;
+  const work=!active&&(phase==='preparing'||phase==='waiting'||action==='work'||action==='long');
+  if(full||work){
+   prepareDesk();
+   if(!fullReady)return;
    const e=t-since,loop=(frames,ms)=>frames[Math.floor(e*1000/ms)%frames.length];
-   let tile=phase==='preparing'||phase==='waiting'?loop([16,17,18,18,18,16,17,18,18,19],330):
+   let tile=work?(!expressive?18:action==='found'?19:action==='long'?loop([18,18,16,17,16,18,18,19],470):loop([16,17,18,18,18],330)):
     phase==='speaking'?(!lip?4:face==='joy'&&e%4<.65?12:face==='surprise'&&e<.5?13:lip===3||lip===5?5:6):
-    phase==='paused'||phase==='muted'?15:greet&&e<.85?14:e%4.2>4.06?2:
-    phase==='hearing'?loop([7,0,8,4],650):loop([0,1,3,7,4,11,0,9,10],800);
+    phase==='paused'||phase==='muted'?15:!expressive?0:action==='bye'?14:action==='error'?7:action==='smile'?11:
+    greet&&e<.85?14:e%4.2>4.06?2:
+    phase==='hearing'?loop([7,0,8,4],subtle?1150:650):subtle?loop([0,1,3,4],1500):loop([0,1,3,7,4,11,0,9,10],800);
+   if(!expressive&&phase==='speaking')tile=!lip?4:lip===3||lip===5?5:6;
    ctx.clearRect(0,0,n,n);
-   if(full)ctx.drawImage(fullImage,tile%4*512,Math.floor(tile/4)*512,512,512,0,0,n,n);
+   const nod=expressive&&!active&&action==='nod'?Math.sin(Math.min(1,e/.55)*Math.PI)*.035*n:0;
+   if(full)ctx.drawImage(fullImage,tile%4*512,Math.floor(tile/4)*512,512,512,0,nod,n,n);
    else{
     ctx.fillStyle='#102629';ctx.fillRect(0,0,n,n);
-    ctx.drawImage(fullImage,tile%4*512+42,Math.floor(tile/4)*512,428,428,0,0,n,n);
+    ctx.drawImage(fullImage,tile%4*512+42,Math.floor(tile/4)*512,428,428,0,nod,n,n);
     for(let i=0;i<3;i++){
      const lit=Math.floor(e*5)%3===i;
      ctx.fillStyle=lit?'#86efd4':'#416261';ctx.beginPath();
@@ -356,13 +392,17 @@ window.avatar=(()=>{
   const elapsed=t-since,cycle=elapsed%22,nod=elapsed%4.8;
   let tile=phase==='muted'||t%4.1<.13?3:phase==='waiting'||phase==='preparing'?(t%5<2?0:2):
    phase==='hearing'?6:face==='joy'?4:face==='surprise'?7:face==='shy'||face==='care'||face==='sad'?8:face==='serious'?5:1;
-  if(gestures?.naturalWidth){
-   if(greet&&elapsed<1.12)tile=[9,10,11,10,11,10,9][Math.floor(elapsed*6.25)%7];
+  if(!expressive&&phase!=='muted')tile=t%4.1<.13?3:1;
+  if(expressive&&gestures?.naturalWidth){
+   if(!active&&action==='bye')tile=10;
+   else if(!active&&action==='error')tile=8;
+   else if(!active&&action==='smile')tile=4;
+   else if(greet&&elapsed<1.12)tile=[9,10,11,10,11,10,9][Math.floor(elapsed*6.25)%7];
    else if(phase==='muted'&&elapsed%9>1)tile=17;
    else if(phase==='hearing'&&nod>1.08&&nod<1.52)tile=nod>1.16&&nod<1.40?15:3;
    else if(['waiting','preparing'].includes(phase)&&elapsed%4.6>.32&&elapsed%4.6<3.25)tile=12;
-   else if(phase==='listening'&&cycle>3.3&&cycle<4.1)tile=16;
-   else if(phase==='listening'&&cycle>8&&cycle<8.6)tile=14;
+   else if(!subtle&&phase==='listening'&&cycle>3.3&&cycle<4.1)tile=16;
+   else if(!subtle&&phase==='listening'&&cycle>8&&cycle<8.6)tile=14;
    else if(phase==='listening'&&cycle>13&&cycle<13.9)tile=12;
    else if(phase==='speaking'&&face==='joy'&&elapsed%4<1.3)tile=14;
    else if(phase==='speaking'&&face==='surprise'&&elapsed<.48&&lip)tile=13;
@@ -370,7 +410,7 @@ window.avatar=(()=>{
   }
   const [x,y]=coords[tile];
   ctx.save();ctx.scale(s,s);ctx.fillStyle='#102629';ctx.fillRect(0,0,418,418);
-  ctx.translate(209,320+Math.sin(t*2)*3+9);ctx.rotate((phase==='hearing'?.05:.024)*Math.sin(t*1.6));ctx.translate(-209,-320);
+  ctx.translate(209,329+(expressive?Math.sin(t*2)*3:0));ctx.rotate(expressive?(phase==='hearing'?.05:.024)*Math.sin(t*1.6):0);ctx.translate(-209,-320);
   ctx.drawImage(tile>=9?gestures:sprite,tile%3*418,Math.floor((tile%9)/3)*418,418,404,0,0,418,419);
   if(lip){
    const [w,h]=[[0,0],[12,5],[14,9],[15,15],[17,6],[11,14]][lip];
@@ -393,7 +433,7 @@ window.avatar=(()=>{
   if(!textChat)manual=false;
   const on=textChat?manual:opts.voicePet!=='off';
   if(toggle.getAttribute('aria-pressed')!==String(on)||toggle.textContent==='アバター'){toggle.setAttribute('aria-pressed',String(on));toggle.textContent='アバター '+(on?'オン':'オフ')}
-  const task=speech&&speech.index>=0&&speech.playing&&!speech.held&&!speech.audio.paused?speech:null;
+  const task=speech&&(speech.index>=0||speech.backchannel)&&speech.playing&&!speech.held&&!speech.audio.paused?speech:null;
   let phase=on&&!leaving&&!document.hidden?(task?'speaking':status||'idle'):'';
   const title=on?'アバターを隠す':textChat?'アバターを一時的に表示':'アバターを表示';
   if(toggle.title!==title){toggle.title=title;toggle.setAttribute('aria-label',title)}
@@ -413,18 +453,19 @@ window.avatar=(()=>{
    space.style.setProperty('--portrait-height',(px+12)+'px');
    canvas.title=full?'ドラッグで移動・右クリックで設定':'右クリックで設定';
    canvas.setAttribute('aria-label',full?'全身アバター':'丸型アバター');
-   placeBody();
+   placeBody();companion.update();
   }
   clearTimeout(timer);
   if(!phase)return;
+  if(full)prepareDesk();
   if(!full&&!sprite){
-   sprite=new Image();gestures=new Image();
+   sprite=new Image();gestures=new Image();actions=new Image();actions.src='/avatar-actions.png';
    sprite.src='/avatar.png';gestures.src='/avatar-gestures.png';
   }
   const lip=Number(track[Math.floor(position*25)]||0);
   area.dataset.phase=phase;area.dataset.face=face;area.dataset.lip=lip;
   draw(performance.now()/1000,phase,face,lip);
-  timer=setTimeout(sync,task?40:80);
+  timer=setTimeout(sync,task?40:opts.reactions==='off'||reduceMotion.matches?220:opts.reactions==='normal'&&phase!=='idle'?80:140);
  }
  toggle.onclick=()=>{
   if(toggle.getAttribute('aria-pressed')==='true'){hide();return}

@@ -14,13 +14,26 @@
   expandTalk(open);
   localStorage.setItem('talkDetailsOpen',open?'1':'0');
  };
+ const entry=$('talkText'),sendText=$('talkSend');
+ let draftChat;
+ function updateEntry(){
+  const text=entry.value.trim();
+  sendText.disabled=!text;
+  sendText.title=opts.ctrl?'Ctrl + Enter で送信':'Enter で送信';
+  $('talkUrlHint').hidden=!session||webEnabled()||!messageUrls(text).length;
+ }
  function showPanel(on){
+  if(on&&draftChat!==current)entry.value='';
+  draftChat=current;
+  $('talkEntry').hidden=!on;
+  updateEntry();
+  if(!on)resize();
   if(on){
    $('talkMute').before(state);
    $('talkStrip').append(button);
    $('talkTiming').prepend($('voiceLengthLabel'));
-   label.textContent='停止';
-   button.setAttribute('aria-label','音声会話を停止');
+   label.textContent='終了';
+   button.setAttribute('aria-label','音声会話を終了');
   }else{
    $('voiceTalkRow').append($('voiceLengthLabel'),button,state);
    button.removeAttribute('aria-label');
@@ -61,7 +74,7 @@
   for(const part of parts)for(const n of part){v.setInt16(at,Math.max(-32768,Math.min(32767,Math.round(n*32768))),true);at+=2;}
   return new Blob([bytes],{type:'audio/wav'});
  }
- let session=null,mini=null;
+ let session=null;
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const elapsed=start=>((performance.now()-start)/1000).toFixed(1)+'秒';
  const log=[];
@@ -71,13 +84,13 @@
  }
  function syncPet(){
   const phase=!session?'':session.muted?'muted':session.frames&&button.dataset.phase==='listening'?'hearing':button.dataset.phase||'listening';
+  companion.voice(session,button.dataset.phase);
   avatar.state(phase,phase==='speaking'&&opts.petEmotion?session?.output?.face||'':'');
  }
  function show(s,text,phase){
   if(s!==session)return;
   if(s.muted)text='ミュート中 · '+text;
   state.textContent=text;state.hidden=!text;button.dataset.phase=phase;syncPet();
-  if(mini&&!mini.closed)mini.document.getElementById('miniState').textContent=text;
  }
  function keep(s){
   if(s!==session)return;
@@ -94,7 +107,104 @@
   if(!cpuASR(engine)&&engine!=='haas15_q8_gpu')return;
   if(s.warmEngine===engine&&performance.now()-s.lastASR<30000)return;
   s.warmingASR=true;s.warmEngine=engine;s.lastASR=performance.now();
-  api('asr-warm',{engine}).catch(()=>{}).finally(()=>{s.warmingASR=false});
+  api('asr-warm',{engine}).catch(()=>{}).finally(()=>{s.warmingASR=false;if(session===s)companion.update()});
+ }
+ // Session-only clips. Never queue speculative synthesis behind a real response.
+ const ackInterval={natural:1800,before:0};
+ const maxAckSeconds=1.5;
+ function ackPhrase(o,v,n){
+  const id=o.ttsTone?o.ttsCharacter:'';
+  if(v.readEnding==='dearu')return 'であるか。';
+  if(v.readEnding==='nya')return n%2?'なるほどにゃ。':'はいにゃ。';
+  if(v.readEnding==='nanoda')return n%2?'なるほどなのだ。':'了解なのだ。';
+  if(v.readEnding==='aru'||v.readEnding==='aruyo')return n%2?'なるほどアル。':'了解アル。';
+  if(v.readEnding&&endings[v.readEnding])return (n%2?'なるほど':'了解')+endings[v.readEnding][0]+'。';
+  if(v.tts.dialect==='大阪弁')return n%2?'なるほどなあ。':'せやね。';
+  if(v.tts.dialect==='博多弁')return n%2?'なるほど。':'そうやね。';
+  if(id==='nobunaga')return n%2?'ふむ。':'うむ。';
+  if(['little','nanoda','rin'].includes(id))return n%2?'うん。':'あ、はい。';
+  if(id==='yui')return n%2?'そうですね。':'はい。';
+  if(['butler','gent','kei'].includes(id))return n%2?'なるほど。':'はい。';
+  return ['あ、はい。','はい。','なるほど。'][n%3];
+ }
+ function ackSpec(o,n){
+  if(!Object.hasOwn(ackInterval,o.backchannel)||!o.holdVoice)return;
+  const v=voiceProfile(o),id=o.ttsTone?o.ttsCharacter:'';
+  const text=ackPhrase(o,v,n);
+  const args={engine:o.ttsEngine,...v.tts,text,delivery:'',acting_event:'',manual:false,preview:false,low_memory:!!o.lowMemory};
+  return {key:JSON.stringify([id,o.backchannel,v.readEnding,args]),args,motion:'nod'};
+ }
+ function cancelWarm(s){
+  clearTimeout(s.ackTimer);
+  const active=s.ackWarm;
+  if(!active)return;
+  s.ackWarm=null;
+  active.controller.abort();
+  const stop=stoppingSpeech=api('tts-stop',{job:active.id}).catch(()=>{});
+  stop.then(()=>{if(stoppingSpeech===stop)stoppingSpeech=null});
+ }
+ function idleAck(s){
+  const spec=ackSpec({...opts,ttsEngine:s.engine},s.ackCount||0);
+  if(!spec||s.low||s.preparing||!config.tts){cancelWarm(s);return}
+  if(s.ackWarm?.key===spec.key)return;
+  cancelWarm(s);
+  if(s.ackCache?.has(spec.key))return;
+  s.ackTimer=setTimeout(async()=>{
+   s.ackTimer=null;
+   if(session!==s||s.output||s.frames||s.partial||s.recognizing||s.queue.length||speech||job||s.muted||s.voiced||stoppingSpeech)return;
+   const active=s.ackWarm={key:spec.key,id:crypto.randomUUID(),controller:new AbortController()};
+   try{
+    const args={...spec.args,job:active.id};
+    if(args.engine==='auto')args.engine=(await api('tts-choice',{})).engine;
+    if(s.ackWarm!==active)return;
+    const chunks=[];
+    const reply=await post('tts',args,active.controller.signal);
+    await stream(reply,e=>{
+     if(!e.wav||s.ackWarm!==active)return;
+     const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(e.wav):Uint8Array.from(atob(e.wav),c=>c.charCodeAt(0));
+     chunks.push({blob:new Blob([bytes],{type:'audio/wav'}),lips:avatar.envelope(bytes)});
+    });
+    if(s.ackWarm!==active||!chunks.length)return;
+    const cache=s.ackCache??=new Map();
+    if(cache.size>=6)cache.delete(cache.keys().next().value);
+    // Lip envelopes sample every 40 ms. Skip long clips, including at slow playback rates.
+    const seconds=chunks.reduce((total,c)=>total+c.lips.length/25,0);
+    cache.set(spec.key,seconds>0&&seconds<=maxAckSeconds?{chunks,motion:spec.motion,seconds}:null);
+   }catch{ /* The first spoken block can still include the cue. */ }
+   finally{if(s.ackWarm===active)s.ackWarm=null}
+  },450);
+ }
+ function canAck(s,o){
+  const out=s.output;
+  return s===session&&out&&!out.cancelled&&!out.cuePlayed&&!s.muted&&!s.queue.length&&
+   Object.hasOwn(ackInterval,o.backchannel)&&opts.backchannel===o.backchannel&&
+   performance.now()-(s.lastAck??-Infinity)>=ackInterval[o.backchannel]&&
+   !['care','serious','sad','warm'].includes(acting.detect(out.question,'',o))&&
+   !/死に|苦し|緊急|助けて|痛い|黙って|(?:相づち|相槌|あいづち)(?:は|を)?(?:なし|不要|やめ)|結論だけ|回答だけ|そのまま読|復唱/.test(out.question);
+ }
+ function countAck(s){
+  s.ackCount=(s.ackCount||0)+1;s.lastAck=performance.now();
+ }
+ function acknowledge(s,o,signal){
+  if(!canAck(s,o))return;
+  const out=s.output,n=s.ackCount||0,profile=voiceProfile(o),spec=ackSpec(o,n);
+  const play=()=>{
+   clearTimeout(out.ackWait);
+   if(signal.aborted||s.output!==out||!canAck(s,o)||out.guide||speech||
+      s.hold||s.frames||s.recognizing||job?.voiceOwner!==s)return;
+   const cached=s.ackCache?.get(spec?.key);
+   const clip=cached&&cached.seconds/o.ttsRate<=maxAckSeconds?cached:null;
+   // Natural cues only fill a gap. Never start cold synthesis ahead of the answer.
+   if(o.backchannel==='natural'&&(!clip||out.firstText||out.ttsStart))return;
+   out.guide=readAnswer({currentTarget:document.createElement('button')},-3,ackPhrase(o,profile,n),
+    {...o,guide:true,backchannelClip:clip,lowMemory:!!s.low},s);
+  };
+  out.playCue=play;
+  if(job.researching&&o.loopGuide!=='off'){
+   out.ackWait=setTimeout(play,650);return;
+  }
+  if(o.backchannel==='before')play();
+  else out.ackWait=setTimeout(play,350);
  }
  function prepareVoice(){
   const s=session;
@@ -103,6 +213,7 @@
   const args={engine:s.engine,...voiceProfile(opts).tts};
   const key=JSON.stringify([args.engine,args.speaker,args.reference,args.seed,args.mode,args.gender,args.preset,args.custom,args.anchor_style]);
   if(!opts.holdVoice){
+   cancelWarm(s);
    s.voiceKey='';keep(s);void refreshEngine();
    if(s.checkedEngine!==args.engine&&!args.engine.startsWith('cpu_')){
     void desk.measure().then(r=>{if(s===session&&args.engine===s.engine&&!opts.holdVoice)s.low=r.free<5000});
@@ -110,11 +221,13 @@
    s.checkedEngine=args.engine;return;
   }
   s.checkedEngine=null;
-  if(s.voiceKey===key)return;
+  if(s.voiceKey===key){if(opts.backchannel!=='off'||s.ackWarm||s.ackTimer)idleAck(s);return}
+  cancelWarm(s);
   s.voiceKey=key;s.preparing=true;s.low=false;
   keep(s);
   const started=performance.now(),name=engineNames[args.engine];
   trace(name+'の先読み開始');
+  companion.update();
   const ready=api('tts-prepare',args);
   void refreshEngine();
   ready.then(result=>{
@@ -123,7 +236,7 @@
    if(s.low)keep(s);
    trace(result.ready?name+'の先読み完了 '+elapsed(started):s.low?'GPUの空きが少ないため先読みを見送りました':'音声エンジンは処理中です');
   }).catch(()=>{if(s===session)trace('先読みできませんでした。返答時に再試行します')})
-  .finally(()=>{s.preparing=false;if(s===session){void refreshEngine();prepareVoice()}});
+  .finally(()=>{s.preparing=false;if(s===session){companion.update();void refreshEngine();prepareVoice()}});
  }
  function configure(){
   const s=session;if(!s)return;
@@ -134,11 +247,14 @@
   $('talkCommit').disabled=s.recognizing||(!s.frames&&!s.partial);
   if(!s.output&&!s.recognizing&&!s.frames)show(s,s.partial?'続きをどうぞ':'聞き取り中','listening');
   if(s.output&&!s.frames&&!s.recognizing){
+   if(s.manualPause){show(s,'一時停止中 · 「続けて」で再開','paused');return}
    const pending=s.queue.length?' · 予約 '+s.queue.length+'件':'';
    show(s,s.output.stage+(listen?' · 聞き取り中':' · マイク停止')+pending,s.output.played?'speaking':'preparing');
   }
  }
  function resume(s){
+  if(s.manualPause)return;
+  if(s.hold)holdResearch(s,false);
   s.hold=false;
   if(speech?.voiceOwner===s&&speech.held){
    const task=speech;task.held=false;
@@ -148,30 +264,33 @@
  }
  function clearFrames(s){
   cancelTrial(s);
-  Object.assign(s,{before:[],beforeMs:0,voiced:0,quiet:0,recorded:0,frames:null,tried:false,zeros:0});
+  Object.assign(s,{before:[],beforeMs:0,voiced:0,breakMs:0,quiet:0,recorded:0,frames:null,tried:false,zeros:0});
  }
  function discard(s){
   clearTimeout(s.timer);s.timer=null;s.partial='';s.pieces=[];s.asr?.abort();s.asrMs=undefined;
   s.epoch++;s.recognizing=false;clearFrames(s);$('talkDraft').textContent='';
  }
  function cut(s){
+  s.manualPause=false;
   if(s.output){s.output.cancelled=true;s.output.narration?.close()}
   if(job?.voiceOwner===s)cancelTask(job);
   if(speech?.voiceOwner===s)endSpeech();
   s.hold=false;
  }
- function stop(reason=''){
+ function stop(reason='',explicit=false){
   const s=session;if(!s)return;
-  session=null;s.windowWatch?.abort();syncPet();discard(s);cut(s);keep(null);
+  cancelWarm(s);session=null;s.windowWatch?.abort();syncPet();discard(s);cut(s);keep(null);
   clearInterval(s.watch);
   if(s.node){s.node.port.onmessage=null;s.node.port.close();s.node.disconnect()}
   s.source?.disconnect();s.stream?.getTracks().forEach(track=>track.stop());
-  s.context?.close().catch(()=>{});mini?.close();mini=null;
+  s.context?.close().catch(()=>{});
   showPanel(false);
   button.setAttribute('aria-pressed','false');button.dataset.phase='';
   label.textContent='音声会話';state.textContent=reason;state.hidden=!reason;
   if(!mediaBusy&&!job)$('mic').disabled=false;
   trace('会話終了');
+  conversationReport.finish(s,explicit);
+  if(explicit)companion.goodbye();
  }
  function onTrackEnd(s){
   if(session===s)stop('マイクが切断されました。接続後に音声会話を再開してください。');
@@ -183,7 +302,7 @@
  async function respond(s){
   if(s!==session||s.output||!s.queue.length||s.frames||s.recognizing||s.partial)return;
   const next=s.queue.shift(),out={stage:'回答を生成中'};
-  s.output=out;configure();keep(s);
+  cancelWarm(s);s.output=out;configure();keep(s);
   const start=performance.now();
   Object.assign(out,{start,question:next.text,asr:next.asr});
   try{
@@ -196,7 +315,7 @@
    const voiceSettings={...opts,ttsEngine:s.engine},style=replyStyle(),profile=voiceProfile(voiceSettings);
    const spokenText=text=>acting.spokenLine(spokenProse(text),profile,next.text);
    const onText=()=>{out.firstText??=performance.now()-start};
-   const answer=await send(false,{text:next.text,owner:s,style,voiceSettings,allowWeb:next.allowWeb,onText});
+   const answer=await send(false,{text:next.text,owner:s,style,voiceSettings,permission:next,onText});
    out.llm=performance.now()-start;
    trace('回答生成 '+elapsed(start));
    if(s!==session||out.cancelled)return;
@@ -230,7 +349,7 @@
   }catch{
    if(s===session&&!out.cancelled){s.reconnect=true;recover(s,'接続を確認してください')}
   }finally{
-   out.narration?.close();
+   clearTimeout(out.ackWait);out.narration?.close();
    if(out.narration&&speech?.voiceOwner===s)endSpeech();
    if(session===s&&s.output===out){
     s.output=null;configure();prepareVoice();
@@ -238,17 +357,50 @@
    }
   }
  }
+ // Typed questions follow the same voice settings and response policy as microphone turns.
+ entry.oninput=updateEntry;
+ entry.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.shiftKey&&(!opts.ctrl||e.ctrlKey)){
+   e.preventDefault();if(!e.repeat)sendText.click();
+  }
+ };
+ sendText.onclick=()=>{
+  const s=session,text=entry.value.trim();
+  if(!s||!text)return;
+  if(current!==s.chat||(!s.output&&(job||mediaBusy||switching||changingServer))){
+   notice('処理が終わってからもう一度送信してください。');return;
+  }
+  // A typed correction replaces any still-pending recognition, including its timer.
+  discard(s);s.partial=text;entry.value='';updateEntry();
+  submit(s);configure();entry.focus();
+ };
  function submit(s){
   if(s!==session||!s.partial)return;
   clearTimeout(s.timer);s.timer=null;
   let text=s.partial;s.partial='';$('talkDraft').textContent='';
-  const cmd=text.replace(/[\s。！？、!?]/g,'');
-  if(/^(ストップ|すとっぷ|ちょっと待って|一旦停止|読み上げ停止)$/.test(cmd)){
+  const cmd=text.replace(/[\s。！？、!?，,.…]/g,'');
+  const stopNow=/^(?:ストップ|すとっぷ|読み上げ停止|全部止めて)$/.test(cmd);
+  if(s.output&&/^(?:ちょっと待って|待って|一旦停止|一時停止)(?:ください)?$/.test(cmd)){
+   s.manualPause=true;s.hold=true;clearTimeout(s.output.ackWait);holdResearch(s,true);
+   if(speech?.voiceOwner===s){speech.held=true;speech.audio.pause()}
+   configure();return;
+  }
+  if(s.manualPause){
+   s.manualPause=false;
+   if(/^(?:続けて|つづけて|再開|再生)(?:ください|して)?$/.test(cmd)){
+    resume(s);configure();return;
+   }
+   cut(s);
+  }
+  const enough=/^(?:もう(?:それ(?:は|で)?|そこまで(?:で)?)?(?:いい|良い)(?:わ|よ|です|ですから)?|そこまで|中断(?:して)?|(?:読み上げを?)?(?:止めて|とめて|やめて)(?:ください)?)$/.test(cmd);
+  if(stopNow||(s.output&&enough)){
    s.queue=[];s.asrMs=undefined;cut(s);configure();show(s,'中断しました · 聞き取り中','listening');return;
   }
-  if(opts.talkMode==='revise'&&s.output)text='直前の依頼を次の内容で補足・訂正して回答を作り直してください。\n'+text;
+  if(s.output&&/^(?:短く|簡潔に|要点だけ)(?:言って|話して|して|教えて)?$/.test(cmd)){
+   text='直前の質問に一文で短く答えてください。';cut(s);
+  }else if(opts.talkMode==='revise'&&s.output)text='直前の依頼を次の内容で補足・訂正して回答を作り直してください。\n'+text;
   if(s.output&&['interrupt','revise'].includes(opts.talkMode))cut(s);else resume(s);
-  s.queue.push({text,allowWeb:webEnabled(),asr:s.asrMs});s.asrMs=undefined;
+  s.queue.push({text,...webPermission(),asr:s.asrMs});s.asrMs=undefined;
   if(s.output)show(s,'次の発言を予約しました','waiting');
   void respond(s);
  }
@@ -319,9 +471,13 @@
   if(s!==session||!s.listening||!samples.length)return;
   if(current!==s.chat){stop('チャットが切り替わりました。');return}
   const ms=samples.length/s.context.sampleRate*1000;
-  const rms=Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length);
+  let power=0;
+  for(let i=0;i<samples.length;i++)power+=samples[i]*samples[i];
+  const rms=Math.sqrt(power/samples.length);
   const playback=speech?.voiceOwner===s&&speech.playing&&!speech.held;
-  const loud=rms>=Math.max(playback ? .032 : .012,(playback?5:3)*s.noise);
+  const interrupting=s.output&&(opts.talkMode==='interrupt'||opts.talkMode==='revise');
+  const floor=playback?(interrupting ? .014 : .032):.012;
+  const loud=rms>=Math.max(floor,(playback&&!interrupting?5:3)*s.noise);
   pen.drawImage(canvas,-3,0);pen.clearRect(177,0,3,30);
   const height=Math.max(2,Math.min(30,rms*360));
   pen.fillStyle=loud?'#76e1c7':'#7188a1';pen.fillRect(177,15-height/2,2,height);
@@ -329,16 +485,22 @@
    if(!loud&&!playback)s.noise=.97*s.noise+.03*rms;
    s.before.push(samples);s.beforeMs+=ms;
    while(s.beforeMs>480&&s.before.length>1)s.beforeMs-=s.before.shift().length/s.context.sampleRate*1000;
-   s.voiced=loud?s.voiced+ms:0;
-   if(s.voiced<(playback?340:s.output?220:110))return;
+   // Accumulate syllables across short dips, with decay so isolated clicks cannot add up.
+   s.breakMs=loud?0:s.breakMs+ms;
+   if(loud)s.voiced+=ms;
+   else s.voiced=interrupting&&s.breakMs<=80?Math.max(0,s.voiced-ms*.5):0;
+   if(s.voiced<(interrupting?130:playback?340:s.output?220:110))return;
    clearTimeout(s.timer);s.timer=null;
+   cancelWarm(s);
+   if(s.output)clearTimeout(s.output.ackWait);
+   if(speech?.backchannel&&speech.voiceOwner===s)endSpeech();
    s.trailing=false;s.frames=s.before;s.recorded=s.beforeMs;s.before=[];s.beforeMs=0;s.quiet=0;
    if(s.output&&opts.talkMode!=='queue'){
-    s.hold=true;
+    s.hold=true;holdResearch(s,true);
     if(speech?.voiceOwner===s){speech.held=true;speech.audio.pause()}
    }
    keep(s);$('talkCommit').disabled=s.recognizing;
-   show(s,'話しています','listening');return;
+   show(s,s.hold?'返答を一時停止 · 聞き取り中':'話しています','listening');return;
   }
   s.frames.push(samples);s.recorded+=ms;s.quiet=loud?0:s.quiet+ms;
   // Short gaps: keep every frame until commit. If speech resumes, discard
@@ -374,13 +536,13 @@
   }
  }
  async function startTalk(){
-  if(session){stop();return;}
+  if(session){stop('',true);return;}
   if(job||mediaBusy||speech||!config?.saved||!config.tts||!$('model').value){
    state.hidden=false;state.textContent='モデルの接続と読み上げの準備を確認し、進行中の処理が終わってから開始してください。';return;
   }
   const s={chat:current,listening:false,chain:Promise.resolve(),epoch:0,queue:[],pieces:[],partial:'',noise:.003};
   clearFrames(s);
-  session=s;
+  session=s;conversationReport.begin(s);
   checkBackground();if(s!==session)return;
   button.setAttribute('aria-pressed','true');label.textContent='音声会話を停止';
   $('mic').disabled=true;
@@ -424,6 +586,11 @@
  $('talkMute').onclick=()=>{
   const s=session;if(!s)return;
   s.muted=!s.muted;
+  if(s.muted){
+   cancelWarm(s);
+   if(s.output)clearTimeout(s.output.ackWait);
+   if(speech?.backchannel&&speech.voiceOwner===s)endSpeech();
+  }else prepareVoice();
   if(s.muted){discard(s);resume(s);pen.clearRect(0,0,180,30)}
   $('talkMute').setAttribute('aria-pressed',String(s.muted));
   syncPet();
@@ -446,28 +613,7 @@
   opts.talkMode=$('barge').value;apply();
   if(session){if(session.output&&opts.talkMode==='wait'){discard(session);resume(session)}configure()}
  };
- $('talkMini').onclick=async()=>{
-  if(mini&&!mini.closed){mini.focus();return}
-  try{
-   const popup=window.documentPictureInPicture?await window.documentPictureInPicture.requestWindow({width:360,height:366}):
-    window.open('','strataVoice','popup,width=360,height=366');
-   if(!popup)throw Error();
-   if(!session){popup.close();return}
-   mini=popup;
-   const doc=mini.document;doc.title='Strata Chat 音声会話';
-   const css=doc.createElement('link');css.rel='stylesheet';css.href=new URL('/style.css',location.href).href;doc.head.append(css);
-   doc.body.className='talkMini';
-   const style=css.cloneNode();style.href=new URL('/studio.css',location.href).href;doc.head.append(style);
-   const line=doc.createElement('p');line.id='miniState';line.textContent=state.textContent;doc.body.append(line);
-   const row=node('div','row');doc.body.append(row);
-   for(const [id,title] of [['talkMute','ミュート'],['talkCut','中断'],['talkCommit','送信'],['voiceTalk','終了']]){
-    const b=doc.createElement('button');b.textContent=title;
-    b.onclick=()=>{$(id).click();if(id==='talkMute')b.textContent=$(id).textContent};row.append(b);
-   }
-   mini.addEventListener('pagehide',()=>{mini=null;checkBackground()},{once:true});
-  }catch{notice('ミニ表示を開けませんでした。音声会話はこの画面で続けられます。')}
- };
- const foregroundOnly=()=>!opts.backgroundTalk&&(!mini||mini.closed);
+ const foregroundOnly=()=>!opts.backgroundTalk;
  function checkBackground(){
   const s=session;
   if(!s||!foregroundOnly())return;
@@ -487,11 +633,21 @@
   }finally{s.windowWatch=null}
  }
  window.voiceTalk={
-  active:()=>!!session,thinking:()=>!!session?.output&&!session.output.played&&!session.muted,stop,prepare:prepareVoice,configure:()=>{checkBackground();if(session){
+  acknowledge,countAck,
+  cancelResearch:s=>{
+   if(s!==session)return;
+   cut(s);configure();show(s,'調査を中断しました · 聞き取り中','listening');
+  },
+  active:()=>!!session,updateEntry,thinking:()=>!!session?.output&&!session.output.played&&!session.muted,stop,prepare:prepareVoice,configure:()=>{checkBackground();if(session){
    if(opts.talkMode==='wait'&&session.output){discard(session);resume(session)}
    configure();syncPet();keep(session);
   }},
-  progress:text=>{if(session?.output)show(session,text,'waiting')},
+  progress:text=>{
+   const s=session;
+   if(!s?.output||s.output.cancelled||s.output.played)return;
+   s.output.stage=text;
+   if(!s.frames&&!s.recognizing)show(s,text+(s.listening?' · 聞き取り中':' · マイク停止'),'preparing');
+  },
   playing:(s,face)=>{
    if(session!==s||!s.output)return;
    if(!s.output.played)trace('音声準備 '+elapsed(s.output.ttsStart));
@@ -503,6 +659,6 @@
  document.addEventListener('visibilitychange',()=>{checkBackground();});
  window.addEventListener('pagehide',()=>stop());
  document.addEventListener('keydown',e=>{
-  if(session&&e.key==='Escape'&&!e.isComposing&&!document.querySelector('dialog[open]')){e.preventDefault();stop();}
+  if(session&&e.key==='Escape'&&!e.isComposing&&!document.querySelector('dialog[open]')){e.preventDefault();stop('',true);}
  });
 })(session);

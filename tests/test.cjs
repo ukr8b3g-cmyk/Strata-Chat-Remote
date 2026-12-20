@@ -641,12 +641,19 @@ let browser;
      super(...args);
      // Drive the real VAD callback with reproducible blocks, not room audio.
      const port=this.port;
-     Object.defineProperty(port,'onmessage',{set(fn){window.feed=(ms,value)=>{for(let i=0;i<ms;i+=20)fn({data:new Float32Array(args[0].sampleRate/50).fill(value)})}}});
+     Object.defineProperty(port,'onmessage',{set(fn){window.block=data=>fn({data});window.feed=(ms,value)=>{for(let i=0;i<ms;i+=20)fn({data:new Float32Array(args[0].sampleRate/50).fill(value)})}}});
     }
    };
   });
  }
  const feed=(ms,value=0)=>p.evaluate(([ms,value])=>window.feed(ms,value),[ms,value]);
+ if(process.env.TEST_GUIDE){await require('./guide.cjs')(p,click,goSettings,feed);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_SOCIAL){await require('./social.cjs')(p,click);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_ACK){await require('./ack.cjs')(p,click,feed,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_LOOP_CPU){await require('./research_cpu.cjs')(p,click,feed);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_RESEARCH){await require('./research.cjs')(p,click,saveSettings,goSettings,feed);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_BARGE){await require('./barge.cjs')(p,click,feed);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_COMPANION){await require('./companion.cjs')(p,click,saveSettings,goSettings,feed);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_REFERENCE){
   const fs=require('node:fs'),folder=process.env.TEST_REFERENCE,posted=[];
   p.setDefaultTimeout(65000);
@@ -817,11 +824,8 @@ let browser;
   await p.route('**/chat',r=>r.fulfill({body:JSON.stringify({text:tail})+'\n{"done":true}\n'}));
   await p.selectOption('#voiceLength','one');await click('#voiceTalk');
   await p.waitForFunction(()=>window.feed&&$('voiceTalk').dataset.phase==='listening');
-  await click('#talkMini');
-  await p.waitForFunction(()=>window.documentPictureInPicture?.window?.document.querySelector('#miniState'));
-  assert.equal(await p.evaluate(()=>window.documentPictureInPicture.window.document.querySelectorAll('canvas').length),0);
+  assert.equal(await p.locator('#talkMini').count(),0);
   await p.locator('#bodySprite').screenshot({path:folder+'/portrait.png'});
-  await p.evaluate(()=>window.documentPictureInPicture.window.close());
   await feed(900,.15);await feed(2400);
   await p.waitForFunction(()=>speech?.voiceOwner&&speech.audio.currentTime>0);
   await p.waitForFunction(()=>!speech&&!job&&$('voiceTalk').dataset.phase==='listening');
@@ -936,6 +940,7 @@ let browser;
   await feed(900,.18);await feed(2100);
   await p.waitForFunction(()=>speech?.audio.currentTime>0);
   assert.ok(await p.evaluate(()=>!window.complete&&!!job));
+  assert.equal(await p.getAttribute('#petBadge','data-state'),'speak');
   assert.match(await p.textContent('#voiceReport'),/文字起こし/);
   await p.evaluate(()=>window.finishAnswer());
   await p.waitForFunction(()=>speech?.metrics?.count===2&&speech.done);
@@ -971,6 +976,13 @@ let browser;
    assert.equal(await p.isVisible('#talkOptions'),open);
    for(const width of [1280,390,820]){
     await p.setViewportSize({width,height:810});
+    const field=p.locator('#talkText');
+    assert.equal(await p.locator('#talkMini').count(),0);
+    assert.ok(await p.isVisible('#talkCut')&&await field.isVisible()&&!await p.isVisible('#prompt'));
+    await field.fill('https://example.org/');
+    assert.ok(await p.isVisible('#talkUrlHint'));
+    assert.ok(await field.evaluate(e=>e.clientHeight<=33&&e.closest('#talkEntry').scrollWidth<=e.closest('#talkEntry').clientWidth));
+    await field.fill('');
     const size=await p.locator('#voicePanel').evaluate(e=>[e.clientWidth,e.scrollWidth,e.clientHeight,document.getElementById('compose').clientHeight]);
     console.log(width,open,size);assert.equal(size[0],size[1]);
     if(width===1280){
@@ -1027,12 +1039,12 @@ let browser;
   assert.equal(await p.evaluate(()=>voiceTalk.active()),false);
   await pet('#voiceTalk',null,'plush','listening');
   assert.equal(await p.locator('#talkPet').count(),0);
+  assert.equal(await p.isVisible('#talkOptions'),false);
+  assert.ok(await p.isVisible('#talkVoice')&&await p.isVisible('#talkRate'));
+  await click('#talkDetails');
+  assert.ok(await p.isVisible('#voiceLength'));
   assert.equal(await p.inputValue('#talkSprite'),'small');
   assert.deepEqual(await p.locator('#talkSprite option').allTextContents(),['丸型','全身']);
-  await click('#talkMini');
-  await p.waitForFunction(()=>window.documentPictureInPicture?.window?.document.querySelector('#miniState'));
-  assert.equal(await p.evaluate(()=>window.documentPictureInPicture.window.document.querySelectorAll('canvas').length),0);
-  await p.evaluate(()=>window.documentPictureInPicture.window.close());
   await pet('#talkSprite','full','full','listening');
   await p.waitForFunction(()=>document.querySelector('#bodySprite').getContext('2d').getImageData(256,200,1,1).data[3]>0);
   const inside=()=>p.evaluate(()=>{
@@ -1043,9 +1055,14 @@ let browser;
   const original=p.viewportSize();
   await p.setViewportSize({width:1450,height:1050});
   await p.waitForFunction(()=>document.querySelector('#bodySprite').offsetHeight===320&&document.querySelector('#chatPet').offsetHeight>350);
+  await p.waitForFunction(()=>{
+   const a=$('chatPet'),b=$('bodySprite').getBoundingClientRect();
+   return a.offsetWidth===$('viewport').offsetWidth&&document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===$('bodySprite');
+  });
   const body=p.locator('#bodySprite'),r=await body.boundingBox();
   await p.mouse.move(r.x+r.width/2,r.y+r.height/2);
   await p.mouse.down();await p.mouse.move(1,1,{steps:5});await p.mouse.up();
+  await p.waitForFunction(()=>!!localStorage.chatPetPosition);
   assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.chatPetPosition)),[0,0]);
   await body.click({button:'right'});
   await p.locator('#bodyTools input').press('End');
@@ -1179,11 +1196,7 @@ let browser;
   assert.equal(await p.inputValue('#talkEnding'),'nya');
   assert.match(await p.innerText('#talkProfile'),/女性.*ミレイ.*にゃー/);
   if(!await p.isVisible('#talkModeVoice'))await click('#talkDetails');
-  if(process.env.TEST_MINI){
-   await click('#talkMini');
-   await p.waitForFunction(()=>window.documentPictureInPicture?.window?.document.getElementById('miniState'));
-   await p.evaluate(()=>window.documentPictureInPicture.window.close());
-  }
+  assert.equal(await p.locator('#talkMini').count(),0);
   await feed(1200,.12);await feed(1100);assert.equal(requests.length,0);
   await feed(21000,.12);await feed(1200);assert.equal(requests.length,0);
   await feed(400);await speaking();
@@ -1619,18 +1632,18 @@ let browser;
    {role:'assistant',content:'前の回答',web:{provider:'Example',time:'2026-01-01T10:00',sources:[{url:'https://example.org/',title:'sample'}]}}
   ]}),query);
   const n=requests.length;
-  await p.getByText('再生成',{exact:true}).click();await has('強調');await p.waitForFunction(()=>!document.querySelector('#web').disabled);
+  await p.getByText('再生成',{exact:true}).click();await has('強調');await p.waitForFunction(()=>!job);
   assert.equal(requests.length,n+1);offline();
  }
  await p.evaluate(()=>select({id:crypto.randomUUID(),title:'retry',messages:[
   {role:'user',content:'https://127.0.0.1/',query:['https://127.0.0.1/'],extraSearch:true}
  ]}));
- await p.getByText('再送',{exact:true}).click();await has('強調');await p.waitForFunction(()=>!document.querySelector('#web').disabled);offline();
+ await p.getByText('再送',{exact:true}).click();await has('強調');await p.waitForFunction(()=>!job);offline();
  await click('#expand');await click('#new');
  if(process.env.TEST_WEB){
   await click('#web');
   const image='https://www.python.org/static/community_logos/python-logo.png';
-  await p.fill('#prompt','検索不要。\n「https://www.python.org/」と\n'+image+'を解析してください。');
+  await p.fill('#prompt','追加検索なし。\n「https://www.python.org/」と\n'+image+'を解析してください。');
   await p.press('#prompt','Enter');await has('Webを再取得して再生成');
   assert.equal(await p.locator('.references a').count(),2);
   await click('#web');await click('#expand');await click('#new');

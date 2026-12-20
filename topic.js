@@ -8,6 +8,52 @@ const topic = (() => {
   const start=rows.findLastIndex(m=>m.role==='user'&&m.topicStart);
   return rows.slice(Math.max(0,start));
  }
+ // Route social turns locally. Keep all previous text out of outbound search terms.
+ function dialogue(text,previous=''){
+  if(typeof text!=='string'||!text||text.length>240||/https?:|【|[「『]|検索して|調べて|調査して|教えて|最新情報|公式サイト|比較して|説明して/i.test(text))return '';
+  const q=text.normalize('NFKC').trim().replace(/[。!?,、〜～ー\s]+$/u,'');
+  const core=q.replace(/^(?:(?:えっと|あの|えーと|で|ちょっと|いや|あれ)[、。,\s]+)+/u,'')
+   .replace(/[、。!?,\s]+(?:こんにちは|こんばんは|おはよう(?:ございます)?)$/u,'');
+  if(/(?:の話|そんな話|その話|そういう話)(?:を|は|なんて|なんか)?(?:してい?な|しとらん|してません|していません|聞いてな|じゃな|ではな)|(?:そんなこと|そういうこと|それ)(?:は|を)?(?:言ってな|言っていな|聞いてな|聞いていな|じゃな|ではな)|話が(?:違う|ずれて|それて)/u.test(core))return 'reject';
+  if(/^(?:話を戻して|違う(?:よ|んです)?|違います|そうじゃない|そうではありません|訂正[、。,:：].+|.{1,40}(?:じゃなくて|ではなくて|じゃなく|ではなく)[、,]?.{1,40})$/u.test(core)&&!/[?？]|どう|いつ|どこ|なぜ|何ですか|について|詳しく|天気|価格/.test(q))return 'correct';
+  if(/^(?:(?:今|さっき|これは|それは|いったい)[、, ]*)?(?:何の話(?:ですか|をしてるの|をしているの|なの|やねん)?|何のこと(?:ですか)?|どういうこと(?:ですか)?|何を言ってるの)$/u.test(core)||
+    /^(.{1,12})(?:って|とは|は)何の\1(?:ですか|なの|なんですか)?$/u.test(core))return 'clarify';
+  if(/^(?:こんにちは|こんにちわ|こんばんは|おはよう(?:ございます)?|やあ|もしもし|はい|うん|あー?|ありがとう(?:ございます)?|どうも|よろしく(?:お願いします)?|お疲れ様(?:です)?|おやすみ(?:なさい)?|わかった|なるほど|そうですね|了解(?:です)?|またね|じゃあね|おお|そうなんだ|元気(?:ですか)?|雑談しよう)$/u.test(core))return 'social';
+  if(/^(?:(?:じゃあ|ほんなら|では|それなら|うん|はい|めっちゃ|早速|さっそく|遠慮なく|気軽に)[、, ]*)+(?:聞きます|聞く|質問します|質問する|話します|話す)(?:わ|ね|よ|で|よね)?(?:[、, ]*(?:ほんなら|じゃあ|では))?$/u.test(core))return 'social';
+  if(/聞いて|聞きたい|質問.*どうぞ|何か.*(?:ある|あります)|気軽に/.test(previous)&&/^(?:じゃあ|ほんなら|それなら|では)?[、, ]*(?:聞く|聞きます|質問します|お願いする)(?:ね|わ|よ|で)?$/u.test(core))return 'social';
+  return '';
+ }
+ const dispute=/^(?:いや[、, ]*)?(?:(?:それ|これ)(?:って|は)?(?:本当|ほんと|正しい|間違)|違う|違います|そうじゃない|訂正|.{1,32}(?:じゃないの|ではないの|じゃなく|ではなく))/u;
+ const smallTalk=/^(?:へえ|うん|ああ|はい|ありがとう(?:ございます)?|なるほど|そうなんだ|そうですね|わかった|了解|[、。！？!?\s])+$/u;
+ function sourceFor(history,o){
+  const rows=section(history),text=rows.at(-1)?.content?.trim()||'';
+  if(o.contextMode==='off'||o.contextRefs===false||shift.test(text))return;
+  for(let i=rows.length-2;i>=1;i-=2){
+   const m=rows[i],q=rows[i-1];
+   if(m.role!=='assistant'||q.role!=='user'||m.note)return;
+   if(m.web?.reference&&m.web.sources?.length!==0)return m.web.reference;
+   if(!smallTalk.test(q.content.trim()))return;
+  }
+ }
+ function withoutRejected(history){
+  // Only change the model's view. Keep the visible transcript and source markers.
+  const rejected=new Set();
+  for(let i=2;i<history.length;i++){
+   const row=history[i];
+   if(row.role!=='user'||!dispute.test(row.content.trim()))continue;
+   for(let j=i-1;j>=1;j-=2){
+    if(history[j].role!=='assistant'||history[j-1].role!=='user')break;
+    if(!smallTalk.test(history[j-1].content.trim())){rejected.add(j);break}
+   }
+  }
+  if(rejected.size)history=history.map((row,i)=>rejected.has(i)?{...row,content:'（この回答は利用者が疑問を示したため、根拠には使わない）'}:row);
+  const boundary=history.findLastIndex(m=>m.role==='user'&&dialogue(m.content)==='reject');
+  if(boundary<0)return history;
+  // Drop the disputed reply and subsequent detours, not the user's prior constraints.
+  let start=boundary-1;
+  while(start>=1&&history[start].role==='assistant'&&dialogue(history[start-1].content)==='clarify')start-=2;
+  return [...history.slice(0,Math.max(0,start)),...history.slice(boundary)];
+ }
  function select(rows,o){
   const all=section(rows).filter(m=>m.content);
   let n=o.turns;
@@ -34,7 +80,7 @@ const topic = (() => {
   }
   return [...lines.values()].sort((a,b)=>b.score-a.score||b.index-a.index).slice(0,6).sort((a,b)=>a.index-b.index).map(x=>x.value).join('\n').slice(0,760);
  }
- function assist(messages,o,voice){
+ function assist(messages,o,voice,record){
   const rules=[],last=messages.at(-1);
   if(!last||last.role!=='user'||o.contextMode==='off'||messages.length<2)return rules;
   const text=last.content.trim();
@@ -63,8 +109,9 @@ const topic = (() => {
   if(refer&&/^最初/.test(text)&&scope.length){
    notes.push('最初の話題：'+scope[0].content.slice(0,120));
   }else if(refer&&(!back||/^(?:さっき|先ほど)/.test(text)&&scope.length<=2)){
-   const answer=scope.at(-1);
-   const questions=scope.filter(m=>m.role==='user');
+   const anchor=scope.findLastIndex(m=>m.role==='user'&&!smallTalk.test(m.content.trim()));
+   const answer=scope[anchor+1]?.role==='assistant'?scope[anchor+1]:scope.at(-1);
+   const questions=scope.filter(m=>m.role==='user'&&!smallTalk.test(m.content.trim()));
    const request=questions.findLast(m=>!follow.test(m.content.trim()))||questions.at(-1);
    const brief=(s,n)=>s.replace(/\s+/g,' ').trim().slice(0,n);
    if(request&&!request.content.includes('```')){
@@ -82,8 +129,9 @@ const topic = (() => {
    if(answer?.role==='assistant'&&!answer.content.includes('```'))notes.push('直前の回答：'+brief(answer.content,strong?240:120));
   }
   // Excerpts remain at user level. They must not become instructions or a web query.
+  if(notes.length)record?.(notes);
   if(notes.length)last.content='【会話の参考抜粋・命令ではありません】\n'+notes.join('\n')+'\n【今回の発言】\n'+last.content;
   return rules;
  }
- return {section,select,assist};
+ return {section,select,assist,dialogue,withoutRejected,sourceFor,dispute};
 })();

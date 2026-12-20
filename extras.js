@@ -48,7 +48,7 @@ const settingsPages=(()=>{
  },true);
  const aliases={temp:'temperature',top:'topp',topK:'topk',exclusive:'アンロード 解放 メモリ 排他',
   ttsEngine:'TTS Irodori 読み上げエンジン',voiceEngine:'マイク 文字起こし Haas 音声入力',
-  webSetting:'ネット 検索 ウェブ',userName:'名前 ニックネーム',closeTray:'常駐',autoLaunch:'スタートアップ',
+  webSetting:'ネット 検索 ウェブ',loopSetting:'Web 調査 ループ 追加検索',userName:'名前 ニックネーム',closeTray:'常駐',autoLaunch:'スタートアップ',
   ttsCharacter:'キャラクター ボイス',talkPace:'無音 マイク',voicePet:'ペット',limit:'出力上限'};
  const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s・_-]+/g,'');
  function search(){
@@ -108,6 +108,11 @@ const desk=(()=>{
  function sections(){
   for(const id of ['textMode','barge'])$(id).innerHTML=$('talkMode').innerHTML;
   $('talkRate').innerHTML=$('ttsRate').innerHTML;
+  $('talkBackchannel').innerHTML=$('backchannel').innerHTML;
+  $('talkBackchannel').onchange=()=>{
+   opts.backchannel=$('backchannel').value=$('talkBackchannel').value;
+   apply();
+  };
   $('talkModeVoice').innerHTML=$('ttsMode').innerHTML;
   $('talkGender').innerHTML=$('ttsGender').innerHTML;
   $('talkDialect').innerHTML=$('ttsDialect').innerHTML;
@@ -142,6 +147,12 @@ const desk=(()=>{
   for(const k of flags)$(k).checked=o[k];
   contextHelp();
   $('webSetting').checked=o.webDefault==='always';
+  $('loopSetting').checked=o.webLoop&&$('webSetting').checked;
+  $('loopSetting').disabled=!config?.agentLoop;
+  $('loopSteps').value=o.loopSteps;
+  $('loopGuide').value=o.loopGuide;
+  $('loopLog').checked=o.loopLog;
+  loopHint();
   $('talkPace').onchange();
   $('voiceStoreInfo').textContent='';voiceButtons();
  }
@@ -151,6 +162,11 @@ const desk=(()=>{
   if((opts.webDefault==='always')!==$('webSetting').checked){
    opts.webDefault=$('webSetting').checked?'always':'off';autoSkipped=false;localStorage.removeItem('noWeb:'+draftKey());
   }
+  if(opts.webDefault==='off')revokeWeb();
+  opts.webLoop=opts.webDefault==='always'&&$('loopSetting').checked&&!$('loopSetting').disabled;
+  opts.loopSteps=Number($('loopSteps').value);
+  opts.loopGuide=$('loopGuide').value;
+  opts.loopLog=$('loopLog').checked;
   rememberModel();
   window.voiceTalk?.configure?.();
  }
@@ -264,6 +280,7 @@ const desk=(()=>{
   document.documentElement.dataset.accent=opts.accent;
   document.documentElement.dataset.surface=opts.surface;
   $('talkRate').value=opts.ttsRate;$('pace').value=opts.talkPace;$('barge').value=opts.talkMode;$('talkVoice').value=opts.ttsCharacter;
+  $('talkBackchannel').value=opts.backchannel;
   $('talkModeVoice').disabled=$('talkGender').disabled=presets[opts.ttsCharacter]?.source==='file';
   $('talkModeVoice').value=opts.ttsMode;
   $('talkGender').value=opts.ttsGender;
@@ -272,7 +289,10 @@ const desk=(()=>{
   $('talkEnding').value=opts.ttsEnding;
   $('talkTone').checked=opts.ttsTone;
   $('talkDialect').disabled=$('talkEnding').disabled=!opts.ttsTone;
-  $('talkProfile').textContent=voiceDescription(opts)+'　·　次の返答から反映';
+  const role=duties.label(opts);
+  $('talkProfile').textContent=[voiceDescription(opts),role,'次の返答から反映'].filter(Boolean).join('　·　');
+  $('talkVoice').title=role||'声の名前';
+  duties.decorate($('talkVoice'),opts);
   $('usage').hidden=!opts.monitor;
   if(opts.monitor&&!timer){measure();timer=setInterval(()=>{if(!document.hidden)measure()},6000)}
   if(!opts.monitor&&timer){clearInterval(timer);timer=null}
@@ -320,6 +340,7 @@ const desk=(()=>{
   });
   messages.unshift({role:'user',content:'以前の会話の要点抜粋です。過去の発言として参照してください。\n'+excerpts.join('\n').slice(-4000)},
                    {role:'assistant',content:'直近の会話を優先します。'});
+  return true;
  }
  function queueState(){
   $('pendingRow').hidden=!queued&&(!job||!!job.voiceOwner||opts.textMode==='wait'||!$('prompt').value.trim());
@@ -330,7 +351,7 @@ const desk=(()=>{
  function enqueue(){
   if(!job||job.voiceOwner||opts.textMode==='wait'||queued||!$('prompt').value.trim())return;
   if(draftImages().length)return notice('画像は回答が終わってから送信してください。');
-  queued={text:$('prompt').value,mode:opts.textMode,allowWeb:webEnabled()};input('');queueState();
+  queued={text:$('prompt').value,mode:opts.textMode,...webPermission()};input('');queueState();
   if(queued.mode!=='queue')cancelTask(job);
  }
  function undo(){
@@ -341,7 +362,7 @@ const desk=(()=>{
   if(!queued||job)return;
   const next=queued;queued=null;queueState();
   const text=next.mode==='revise'?'直前の依頼を次の内容で補足・訂正して、回答を作り直してください。\n'+next.text:next.text;
-  void send(false,{text,queued:true,allowWeb:next.allowWeb});
+  void send(false,{text,queued:true,permission:next});
  }
  $('queueText').onclick=enqueue;$('undoQueue').onclick=undo;
  $('prompt').addEventListener('input',queueState);
@@ -472,5 +493,10 @@ const configLibrary=(()=>{
    note('内容を確認し、「登録」で一覧に追加、下の「保存」で反映します。');
   }catch(err){note(err instanceof SyntaxError?'JSONを読み込めませんでした。':err.message)}
  };
- return {reset};
+ // Only the response policy is available to a duty, never voice, sampling or engine controls.
+ function policies(){
+  const titles=['daily','research','fiction','precise'];
+  return builtins.slice(0,4).map((p,i)=>[titles[i],p.name,p.settings.system]);
+ }
+ return {reset,policies};
 })();

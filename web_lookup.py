@@ -1,5 +1,27 @@
 """Web context for a single chat turn. No browser cookies, LAN credentials or proxy."""
 import base64
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+_guard = ContextVar("web_request", default=None)
+
+
+@contextmanager
+def guarded(check, control, deadline, public_only=None):
+    token = _guard.set((check, control, deadline, public_only))
+    try:
+        yield
+    finally:
+        _guard.reset(token)
+
+
+def checkpoint():
+    guard = _guard.get()
+    if guard:
+        guard[0]()
+
+
+
 import http.client
 import io
 import ipaddress
@@ -64,11 +86,13 @@ def validate_url(url):
 
 def public_socket(address, timeout, source_address=None):
     # Resolve once and connect to that specific numeric endpoint, including after redirects.
+    checkpoint()
     infos = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
     if not infos or any(not public_address(info[4][0]) for info in infos):
         raise LookupFailure(PUBLIC_ONLY)
     deadline = time.monotonic() + timeout
     for family, kind, proto, _, endpoint in infos:
+        checkpoint()
         sock = socket.socket(family, kind, proto)
         try:
             sock.settimeout(max(.1, deadline - time.monotonic()))
@@ -80,8 +104,14 @@ def public_socket(address, timeout, source_address=None):
 
 
 def fetch(url, timeout=9):
+    guard = _guard.get()
     deadline = time.monotonic() + timeout
+    if guard and guard[2]:
+        deadline = min(deadline, guard[2])
     for _ in range(6):
+        checkpoint()
+        if guard and guard[3]:
+            guard[3](url)
         parts = validate_url(url)
         host = parts.hostname.encode("idna").decode("ascii")
         if ":" in host:
@@ -93,10 +123,16 @@ def fetch(url, timeout=9):
         conn = (http.client.HTTPSConnection(host, timeout=remaining, context=ssl.create_default_context())
                 if secure else http.client.HTTPConnection(host, timeout=remaining))
         conn._create_connection = public_socket
+        tracked = None
         try:
             path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
             if parts.query:
                 path += "?" + quote(parts.query, safe="/?%:@!$&'()*+,;=-._~")
+            if guard:
+                conn.connect()
+                tracked = conn.sock
+                guard[1].track(tracked)
+                checkpoint()
             conn.request("GET", path, headers=HEADERS)
             response = conn.getresponse()
             if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
@@ -113,6 +149,7 @@ def fetch(url, timeout=9):
             while len(chunks) < limit:
                 if time.monotonic() > deadline:
                     raise TimeoutError
+                checkpoint()
                 chunk = response.read1(min(65536, limit - len(chunks)))
                 if not chunk:
                     break
@@ -131,6 +168,8 @@ def fetch(url, timeout=9):
                 text = chunks.decode("utf-8", "replace")
             return url, mime, text
         finally:
+            if tracked:
+                guard[1].forget(tracked)
             conn.close()
     raise LookupFailure("ページの転送が繰り返されたため、取得を中止しました。")
 
@@ -290,6 +329,7 @@ def search(query):
     if re.search(r"[ぁ-ヺ一-龥]", query):
         providers[0], providers[1] = providers[1], providers[0]
     for provider, base, parser_type in providers:
+        checkpoint()
         try:
             _, _, raw = fetch(base + quote(query), 7)
             if parser_type:

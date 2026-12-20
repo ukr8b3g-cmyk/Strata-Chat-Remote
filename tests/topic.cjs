@@ -124,7 +124,14 @@ let browser;
    topic.assist(m,opts,true);
    test(JSON.stringify(m).includes('京都')===old,'switch or return');
   }
-  return combinations;
+  {const u=content=>({role:'user',content}),a=content=>({role:'assistant',content});
+  const history=[u('道頓堀について教えて'),{...a('グロビンの犬'),web:{reference:'r',sources:[{}]}},u('なるほど'),a('はい')];
+  test(topic.sourceFor([...history,u('その看板は？')],{})==='r','follow after acknowledgment');
+  test(!topic.sourceFor([...history,u('ところで京都は？')],{}),'switch');
+  test(!topic.sourceFor([...history,{...u('その看板は？'),topicStart:true}],{}),'reset');
+  const updated=topic.withoutRejected([...history,u('グリコじゃないの？'),a('訂正します'),u('もう少し詳しく')]);
+  test(!JSON.stringify(updated).includes('グロビン')&&history[1].content.includes('グロビン'),'reject without changing transcript');
+  }return combinations;
  });
  console.log('PASS reset, undo, persistence, retry, limits, references, voice profiles',counts);
  assert.deepEqual(errors,[]);

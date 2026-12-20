@@ -47,8 +47,6 @@
 #designNote,#zipNote{overflow-wrap:anywhere;color:var(--accent)}
 #params .row:has(#standardJP){flex-wrap:wrap}
 @media(max-width:570px){#designer .fields{padding:12px}#designer .designGrid{grid-template-columns:repeat(2,minmax(0,1fr))}#designer .actions{padding:10px}#avatarToggle{padding:6px}#params .fields{padding-inline:14px}.bar .spacer{flex-basis:1px}}
-body.talkMini .miniAvatar{width:min(78vw,calc(100dvh - 108px),280px);aspect-ratio:1;border-radius:50%;display:block;margin:auto}
-body.talkMini .row{justify-content:center;flex-wrap:wrap}body.talkMini p{text-align:center;margin:6px auto}
 [hidden]{display:none!important}
 
 #voiceManager .designPrimary{color:var(--accent);font-weight:600}
@@ -81,3 +79,36 @@ body.talkMini .row{justify-content:center;flex-wrap:wrap}body.talkMini p{text-al
 
 #portraitSpace{flex:0 1 var(--portrait-height);min-height:0;max-height:32%;pointer-events:none}
 #chatPet.round #bodySprite{border-radius:50%;cursor:default}
+#petBadge{
+ --signal:#ffbf80;display:flex;align-items:center;gap:6px;position:absolute;max-width:100%;max-height:100%;
+ padding:4px 10px;border-radius:16px;line-height:1.4;font-size:12px;font-weight:600;
+ color:#f4f7fb;background:#16212bf5;box-shadow:0 2px 8px #0002;border:1px solid #40515b;
+ white-space:nowrap;font-variant-numeric:tabular-nums
+}
+#petBadge[data-tone=live]{--signal:#7ee6ce}
+#petBadge[data-tone=web]{--signal:#88ceff}
+#petBadge[data-tone=voice]{--signal:#d0adff}
+#petBadge[data-tone=error]{--signal:#ff9999}
+#petBadge[data-tone=quiet]{--signal:#b1becb}
+#petBadge::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--signal)}
+#petBadge.patient::before{animation:activityGlow 1.6s ease-in-out infinite alternate}
+@keyframes activityGlow{to{box-shadow:0 0 0 4px color-mix(in srgb,var(--signal) 24%,transparent)}}
+@media(prefers-reduced-motion:reduce){#petBadge.patient::before{animation:none}}
+#petStatus,#petSeconds{overflow:hidden;text-overflow:ellipsis}
+#petSeconds{color:#cbd5df}
+#petBadge button{pointer-events:auto;flex:none;font-size:12px;padding:1px 4px;background:#293d4d;color:#93ebd5;border-radius:6px}
+#petBadge #petCancel{color:#ffc8a3}
+#chatPet:has(#bodyTools:not([hidden])) #petBadge{visibility:hidden}
+#talkResult{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;padding:5px 9px;font-size:13px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+#talkCounts{margin-right:auto;color:var(--dim)}
+#makeRecap,.tools .contextLink{color:var(--accent)}
+#makeRecap{background:var(--tint);padding:4px 9px}
+#closeResult{padding:4px}
+#talkReport{width:min(570px,94vw);max-height:86dvh}
+#reportBody{padding:14px 20px;max-height:55dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+#reportBody p{padding:10px 12px;border-radius:10px;background:var(--wash);margin:10px 0 0}
+#reportBody small{display:block;margin-bottom:10px;color:var(--dim)}
+#talkReport .actions{display:flex;justify-content:flex-end;padding:10px 14px}
+#roleOptions{padding:8px 12px;border-radius:12px;background:var(--wash)}
+#roleOptions select{max-width:100%;min-width:0}
+#pref-avatar h4{margin:16px 0 4px;font-size:14px;color:var(--accent)}

@@ -1,7 +1,7 @@
 <!doctype html><html lang="ja"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="session" content="__SESSION__"><title>Strata Chat Remote</title>
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><script defer src="/characters.js"></script><script defer src="/acting.js"></script><script defer src="/topic.js"></script><script defer src="/app.js"></script><script defer src="/extras.js"></script><script defer src="/setup.js"></script><script defer src="/studio.js"></script><script defer src="/reference.js"></script><script defer src="/media.js"></script><script defer src="/voice_talk.js"></script><link rel="stylesheet" href="/studio.css">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><script defer src="/characters.js"></script><script defer src="/acting.js"></script><script defer src="/topic.js"></script><script defer src="/app.js"></script><script defer src="/extras.js"></script><script defer src="/setup.js"></script><script defer src="/companion.js"></script><script defer src="/studio.js"></script><script defer src="/reference.js"></script><script defer src="/media.js"></script><script defer src="/voice_talk.js"></script><link rel="stylesheet" href="/studio.css">
 </head><body>
 <aside id="side">
 <div class="brand"><img src="logo.svg" width="34" alt="">Strata Chat<button class="icon" id="collapse" data-i="panel" title="サイドバーを閉じる"></button></div>
@@ -63,13 +63,29 @@
 </div>
 <div id="chatPet" hidden>
  <canvas id="bodySprite" width="512" height="512" title="ドラッグで移動・右クリックで設定" aria-label="全身アバター"></canvas>
+ <div id="petBadge" hidden>
+  <span id="petStatus" role="status"></span><span id="petSeconds"></span>
+  <button type="button" id="petContext" hidden>会話の参照</button>
+  <button type="button" id="petCancel" hidden>中断</button>
+ </div>
  <div id="bodyTools" hidden>
   <input type="range" min="72" max="640" aria-label="全身の大きさ"><output></output>
   <button type="button" id="bodySmall">丸型</button><button type="button" id="bodyHide">非表示</button>
  </div>
 </div>
-<footer><div class="wrap"><div id="notice" role="status" hidden></div><button type="button" id="stopReading" hidden>読み上げを停止</button><button id="bottom" class="icon" hidden data-i="down" title="最新の回答へ"></button>
+<footer><div class="wrap">
+<div id="talkResult" hidden>
+ <span id="talkCounts" role="status"></span>
+ <button type="button" id="makeRecap">会話をまとめる</button>
+ <button type="button" id="closeResult" class="icon" data-i="x" title="会話のまとめを閉じる"></button>
+</div><div id="notice" role="status" hidden></div><button type="button" id="stopReading" hidden>読み上げを停止</button><button id="bottom" class="icon" hidden data-i="down" title="最新の回答へ"></button>
 <div id="compose"><div id="pictures" hidden></div>
+<div id="talkEntry" hidden>
+<input id="talkText" type="text" placeholder="文字・URLで質問…" aria-label="音声会話に文字やURLを入力" autocomplete="off">
+<button type="button" id="talkSend" disabled>送信</button>
+<button type="button" id="talkCut" title="会話を続けたまま、今の回答と予約を中断">中断</button>
+</div>
+<small id="talkUrlHint" hidden>Web検索はオフです。URLは文字として送ります。</small>
 <textarea id="prompt" rows="2" placeholder="質問やURLを入力…" aria-label="メッセージ"></textarea>
 <div class="row" id="voiceTools" hidden><small id="voiceLabel"></small><button id="polishVoice" data-i="pencil">音声を補正</button><button id="undoVoice" hidden>原文に戻す</button></div>
 <div id="capture" hidden><span id="recordState" role="status"></span><canvas id="level" aria-label="マイクの波形" height="36"></canvas><time id="elapsed"></time><button id="discard" class="icon" data-i="x" title="音声入力を取り消す（Esc）"></button><button id="accept" class="icon" data-i="tick" title="音声入力を確定（Enter）"></button></div>
@@ -80,7 +96,7 @@
 <button type="button" id="talkMute" aria-pressed="false">ミュート</button><button type="button" id="talkDetails" aria-controls="talkOptions" aria-expanded="false">詳細</button>
 </div>
 <div id="talkOptions" hidden>
-<div class="row" id="talkTiming"><label>間隔 <select id="pace"></select></label><label>応答中 <select id="barge"></select></label><button type="button" id="talkCut">中断</button><button type="button" id="talkMini">ミニ表示</button></div>
+<div class="row" id="talkTiming"><label>間隔 <select id="pace"></select></label><label>応答中 <select id="barge"></select></label></div>
 <div class="row"><label>声 <select id="talkGender" aria-label="会話の声の性別"></select></label>
 <label>方言 <select id="talkDialect"></select></label>
 <label>発音 <select id="talkAccent"></select></label>
@@ -96,8 +112,10 @@
 <div class="bar"><button class="icon" id="attach" title="画像・文書・音声を添付" data-i="clip"></button><input type="file" hidden multiple id="file" accept="image/*,text/*,audio/*,.pdf,.docx,.txt,.md,.csv,.json,.js,.py,.html,.css,.yaml,.log,.webm">
 <button type="button" id="avatarToggle" aria-pressed="false" title="アバターの表示を切り替え">アバター</button>
 <button type="button" id="web" data-i="globe" aria-pressed="false" aria-label="Web検索">Web検索<span></span></button>
+<button type="button" id="webLoop" aria-pressed="false" aria-label="ループ" hidden>ループ<span>オフ</span></button>
 <button type="button" id="emojiToggle" aria-pressed="false" title="オンで会話の返答に絵文字を表示します。AIが付けないときはアプリが補います。">絵文字 オフ</button>
 <label class="select" data-i="think"><select aria-label="思考の深さ" id="effort"><option value="none">思考オフ</option><option value="low">思考・軽め</option><option value="medium">思考・標準</option><option value="high">思考・深め</option></select></label>
+<label class="select" title="音声会話の相づち。次の返答から反映します">相づち<select id="talkBackchannel" aria-label="音声会話の相づち"></select></label>
 <div class="spacer"></div><small id="count"></small><button id="mic" class="icon" data-i="mic" title="日本語で音声入力（このPCで文字起こし）"></button><button class="primary icon" id="send" title="送信" data-i="up"></button></div></div>
 <div class="hint"><span id="stats"></span><span id="readEngineState" hidden></span><span id="keys">Enter で送信　Shift + Enter で改行</span></div></div></footer>
 </main>
@@ -189,6 +207,10 @@
 <p id="loadWarning">配信中のモデルを停止します。他のアプリで使用中の場合はキャンセルしてください。</p></div>
 <div class="actions"><button type="button" data-close autofocus>キャンセル</button><button type="button" class="primary" id="acceptLoad">読み込む</button></div>
 </dialog>
+<dialog id="talkReport" aria-labelledby="reportHeading">
+ <div class="title"><h2 id="reportHeading"></h2><button data-close class="icon" title="閉じる" data-i="x"></button></div>
+ <div id="reportBody"></div><div class="actions" id="reportActions"></div>
+</dialog>
 <dialog id="settings" aria-labelledby="settingsTitle">
 <div class="title"><h2 id="settingsTitle">チャット設定</h2>
 <div class="prefSearch" data-i="search"><input id="prefQuery" type="search" autocomplete="off" placeholder="設定を検索" aria-label="設定を検索" aria-controls="prefResults"><div id="prefResults" hidden></div></div>
@@ -210,7 +232,14 @@
 <h4>送信と検索</h4>
 <label class="row">生成中の文字送信<select id="textMode"></select></label>
 <label class="row"><input type="checkbox" id="ctrl">Ctrl + Enter で送信する</label>
+<h4>Web調査</h4>
 <label class="row"><input type="checkbox" id="webSetting">Web検索とURLの読み取りを有効にする</label><p>入力欄のWeb検索と連動します。オフではURLも読みません。</p>
+<label class="row"><input type="checkbox" id="loopSetting">ループで追加調査する</label>
+<p id="loopHint">必要に応じて検索語を外部の検索サービスに送り、公開ページを読みます。</p>
+<label class="row">通常ループの合計上限<select id="loopSteps"></select></label>
+<label class="row">音声会話での調査案内<select id="loopGuide"><option value="off">なし</option><option value="start">開始時だけ</option><option value="both">開始と途中</option></select></label>
+<label class="row"><input type="checkbox" id="loopLog">調査の診断記録をこのPCに保存する</label>
+<p>処理の種類・時間・トークン数を記録します。発言、検索語、URL、本文は記録しません。</p>
 <h4>会話の記憶と文脈</h4>
 <label class="row">会話のつながり<select id="contextMode"><option value="off">オフ（従来どおり）</option><option value="light">軽量</option><option value="auto">自動（推奨）</option><option value="strong">強化</option></select></label>
 <p id="contextHelp"></p>
@@ -253,6 +282,8 @@
 <label class="row"><input type="checkbox" id="backgroundTalk" aria-describedby="backgroundHint">バックグラウンドで音声会話を続ける</label>
 <small id="backgroundHint">オンにすると、開始済みの会話は最小化してもマイクを使い続けます。停止するには画面を戻して「音声会話を停止」を押してください。×で閉じると会話は終了します。</small>
 <h4>話すタイミング</h4>
+<label class="row">相づち<select id="backchannel" aria-describedby="backchannelHint"><option value="off">オフ</option><option value="natural">自然</option><option value="before">積極的</option></select></label>
+<small id="backchannelHint">話し終わると、選んだ声で「あ、はい」などと短く応じてから返答します。自然は待ち時間に合わせ、積極的は短い間でも反応します。検索案内があるときや深刻な話、ミュート中は省きます。履歴には残りません。</small>
 <label class="row">話し終わりの判定<select id="talkPace"><option value="800">テンポ重視 · 0.8秒</option><option value="1500">標準 · 1.5秒</option><option value="2500">ゆったり · 2.5秒</option><option value="4000">じっくり · 4秒</option><option value="manual">手動送信</option><option value="custom">カスタム</option></select></label>
 <label class="row" id="gapRow">無音の長さ（秒）<input id="gapSeconds" type="number" min="0.3" max="30" step="0.1" required></label>
 <label class="row">回答・読み上げ中<select id="talkMode"><option value="interrupt">割り込み</option><option value="queue">予約送信</option><option value="revise">補足・訂正</option><option value="wait">待機</option></select></label>
@@ -265,6 +296,8 @@
 <section class="prefPage" id="pref-voice" data-group="音声" data-icon="speaker" aria-labelledby="heading-voice" hidden>
 <h3 id="heading-voice">声と話し方</h3>
 <label class="row">声の名前<select id="ttsCharacter"><option value="">なし</option></select></label>
+<div class="row"><button type="button" id="newVoicePreset" class="designPrimary">＋ 音声プリセットを作る</button><button type="button" class="pageLink" data-page="library">マイボイスを管理</button></div>
+<small>声の特徴を選ぶか、文章で指定して試聴・保存できます。録音から作る場合は「マイボイスを管理」を開きます。</small>
 <label class="row">再生速度<select id="ttsRate"><option value="0.75">0.75倍</option><option value="0.9">0.9倍</option><option value="0.95">0.95倍</option><option value="1">1.0倍（標準）</option><option value="1.05">1.05倍</option><option value="1.1">1.1倍</option><option value="1.25">1.25倍</option><option value="1.5">1.5倍</option></select></label>
 <label class="row"><input type="checkbox" id="ttsTone">音声会話と読み上げで口調・語尾を使う</label>
 <small>通常チャットでは読み上げる声だけに反映し、表示する文章は変えません。</small>
@@ -362,6 +395,21 @@
 <small>返答を考えている間も選んだ姿のまま、パソコンに向かいます。通常のチャットは丸型です。</small>
 <label class="row">全身の大きさ<input type="range" id="fullSize" min="72" max="640" step="1" value="320"><output id="fullLabel" for="fullSize">320 px</output></label>
 <label class="row">丸型の大きさ<input type="range" id="avatarSize" min="72" max="300" step="1" value="131"><output id="sizeLabel" for="avatarSize">131 px</output></label>
+<h4>会話中の表示</h4>
+<label class="row"><input type="checkbox" id="showActivity">アバターに処理状況を表示</label>
+<label class="row">リアクション<select id="reactions"><option value="normal">標準</option><option value="quiet">控えめ</option><option value="off">オフ</option></select></label>
+<label class="row"><input type="checkbox" id="showContext">回答の下に「会話の参照」を表示</label>
+<small>今回の起動中にモデルへ添えた抜粋を確認できます。履歴に抜粋のコピーは保存しません。</small>
+<h4>音声会話の設定</h4>
+<label class="row">声と担当の連動<select id="roleMode"><option value="off">オフ</option><option value="auto">おすすめ</option><option value="custom">声ごとに指定</option></select></label>
+<div id="roleOptions" hidden>
+ <label class="row">声の名前<select id="roleVoice"></select></label>
+ <label class="row">担当<select id="roleChoice"></select></label>
+ <small id="roleHint"></small>
+</div>
+<small>担当は音声会話の回答方針だけを変えます。標準プリセットからは指示文だけを使い、声・語尾・思考・モデルの設定は維持します。</small>
+<label class="row">終了時のまとめ<select id="recapMode"><option value="off">オフ</option><option value="brief">簡易（回数・時間）</option><option value="auto">自動要約</option></select></label>
+<small>簡易ではボタンを押したときだけ、選択中の接続先に今回の会話を送って要約します。自動要約では停止時に送ります。</small>
 </section>
 <section class="prefPage" id="pref-display" data-group="アプリ" data-icon="pc" aria-labelledby="heading-display" hidden>
 <h3 id="heading-display">画面と起動</h3>

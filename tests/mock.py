@@ -2,6 +2,16 @@ import sys, tempfile, threading, json, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app
+import os
+if os.environ.get("TEST_LOOP_CPU"):
+    def fake_search(q):
+        time.sleep(1.2)
+        return 'Fixture',[dict(title='東京の天気',url='https://weather.example/tokyo',text='本文を参照')]
+    def fake_page(url):
+        time.sleep(.45)
+        return dict(title='東京の天気',url=url,text='テスト用の天気は晴れ。')
+    app.web_lookup.search=fake_search
+    app.web_lookup.page=fake_page
 compact='qwen4-35b-a3b-compact'
 gsq='qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated'
 loaded=compact
@@ -51,6 +61,29 @@ class Fake(app.BaseHTTPRequestHandler):
     def do_POST(self):
         global loaded
         args=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if os.environ.get("TEST_LOOP_CPU"):
+            if not self.valid():return
+            try:
+                if not args.get('stream'):
+                    assert 'tools' in args
+                    last=json.loads(args['messages'][-1]['content'])
+                    if not last['hits']:
+                        name,params='web_search',dict(query='東京 天気')
+                    elif last['hits'][0]['kind']=='snippet':
+                        name,params='fetch_page',dict(source_id='S1')
+                    else:
+                        self.wfile.write(b'{"choices":[{"message":{"content":"finish"}}]}')
+                        return
+                    call=dict(id=name,type='function',function=dict(name=name,arguments=json.dumps(params)))
+                    self.wfile.write(json.dumps(dict(choices=[dict(message=dict(content='',tool_calls=[call]))])).encode())
+                    return
+                assert 'tools' not in args
+                for part in ['今日は晴れです。','[','1',']','[88',']']:
+                    self.wfile.write(('data: '+json.dumps(dict(choices=[dict(delta=dict(content=part))]))+'\n\n').encode())
+                    time.sleep(.04)
+                self.wfile.write(b'data: [DONE]\n\n')
+            except OSError: pass
+            return
         if args["messages"][0]["content"].startswith("日本語の音声入力を校正"):
             assert len(args["messages"])==2 and "下書き" not in args["messages"][1]["content"]
             if not self.valid(): return
