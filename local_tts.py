@@ -1,7 +1,7 @@
 """Read completed chat answers locally with the existing Irodori installation."""
-from collections import deque
-from itertools import count
 import base64
+import os
+import sys
 import voice_bank
 import io
 import json
@@ -12,6 +12,8 @@ from time import monotonic
 from pathlib import Path
 from threading import Condition, Event, Lock
 import wave
+from collections import deque
+from itertools import count
 from queue import Queue, Empty
 from threading import Thread, Timer, current_thread
 
@@ -125,8 +127,28 @@ def _split_reading(text, limit):
     return [p for p in (*parts, text) if p]
 
 
+TAIL_SECONDS = 90
+
+
+def _forget_tail(proc):
+    # Caller holds lock. Invalidate outstanding renders too, e.g. on conversation end.
+    proc.tail = proc.link_job = proc.link_history = None
+    timer = getattr(proc, "tail_timer", None)
+    if timer:
+        timer.cancel()
+        proc.tail_timer = None
+
+
+def _expire_tail(proc):
+    with lock:
+        if proc.tail_timer is current_thread():
+            _forget_tail(proc)
+
+
 def stop(job):
     with lock:
+        if worker and getattr(worker[0], "link_job", None) == job:
+            _forget_tail(worker[0])
         state = active.get(job)
         if state:
             state.set()
@@ -167,6 +189,7 @@ def _close_worker():
         idle = None
     if worker:
         proc, _ = worker
+        _forget_tail(proc)
         worker = None
         if proc.stdin:
             proc.stdin.close()
@@ -184,6 +207,7 @@ def close():
     with lock:
         for cancel in active.values():
             cancel.set()
+        prepared.notify_all()
         _close_worker()
 
 
@@ -212,10 +236,16 @@ def _ensure_worker(backend):
     _close_worker()
     base=components.APP
     if cpu:
+        binary=components.NATIVE/"irodori-cpu.exe"
+        linked_bin=components.NATIVE/"irodori-linked.exe"
+        optimized=components.NATIVE/"irodori-speech.exe"
+        if os.environ.get("STRATA_SPEECH_OPT")!="0" and optimized.is_file():
+            linked_bin=optimized
+        if os.environ.get("STRATA_LINK_ENGINE")!="0" and linked_bin.is_file():
+            binary=linked_bin
         command=[str(components.python()),"-B","-X","utf8","cpu_voice.py",
-                 str(components.NATIVE/"irodori-cpu.exe"),
-                 str(components.models()/"cpu"/components.MANIFEST["cpu"][0]["file"]),
-                 "w384-48k" if backend=="cpu_fast" else "w768-48k"]
+                 "w384-48k" if backend=="cpu_fast" else "w768-48k",str(binary),
+                 str(components.models()/"cpu"/components.MANIFEST["cpu"][0]["file"])]
     else:
         studio=runtime=="studio"
         base=components.shared() if studio else components.APP/"gpu"
@@ -226,6 +256,7 @@ def _ensure_worker(backend):
         command, cwd=base, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         encoding="utf-8", text=True, bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW,
     )
+    proc.link_engine = cpu and binary == linked_bin
     proc.identity=identity
     proc.cpu_voice = cpu
     proc.loaded = proc.reference = None
@@ -246,6 +277,8 @@ def conversation(active_now):
     global conversation_until, last_activity
     with lock:
         now = monotonic()
+        if not active_now and worker:
+            _forget_tail(worker[0])
         if not active_now and conversation_until:
             last_activity = now
         conversation_until = now + 180 if active_now else 0
@@ -278,11 +311,11 @@ def _settle():
 
 
 class SegmentFailure(ValueError):
-    pass
+    """The worker replied but could not synthesize this text."""
 
 
 def _generate_segment(proc, replies, job):
-    # Send the reference only on a worker/voice change. The CPU worker
+    # Send the reference only on a worker/voice change. The CPU process
     # keeps one copy in case its child engine needs to restart.
     user_ref = job.get("speaker") if proc.cpu_voice and str(job.get("speaker")).startswith("user-") else None
     if user_ref and user_ref != getattr(proc, "user_ref", None):
@@ -290,7 +323,7 @@ def _generate_segment(proc, replies, job):
     try:
         proc.stdin.write(json.dumps(job, ensure_ascii=False) + "\n")
         proc.stdin.flush()
-        raw = replies.get(timeout=120)
+        raw = replies.get(timeout=5 if job.get("prime") else 120)
     except (OSError, Empty):
         raw = None
     if raw is None:
@@ -299,6 +332,8 @@ def _generate_segment(proc, replies, job):
         raise ValueError("読み上げが中断されました。もう一度お試しください。")
     result = json.loads(raw)
     proc.loaded = result.get("engine")
+    if job.get("prime"):
+        return result.get("history") if result.get("ok") and proc.loaded == proc.identity[0] else None
     if proc.cpu_voice:
         proc.user_ref = user_ref if result.get("ok") else None
     if result.get("ok"):
@@ -429,6 +464,34 @@ def synthesis_options(args):
                 reference_text=REFERENCE_TEXT, direct=mode == "direct", style_caption=style)
 
 
+def prime_history(chain):
+    """Use the next LLM wait to encode the last segment. Never start a worker here."""
+    global warming
+    with prepared:
+        if not worker or active or warming or not isinstance(chain, str) or not JOB_ID.fullmatch(chain):
+            return False
+        proc, replies = worker
+        tail = getattr(proc, "tail", None)
+        if (not getattr(proc, "link_engine", False) or not tail or tail[0][0] != chain
+                or proc.link_history or monotonic() - tail[1] >= TAIL_SECONDS):
+            return False
+        warming = True
+    try:
+        encoded = _generate_segment(proc, replies, {"prime": tail[3]})
+        with prepared:
+            if encoded and proc.tail is tail:
+                proc.link_history = encoded
+                return True
+        return False
+    except ValueError:
+        return False  # Keep the ordinary PCM path if preparation was unavailable.
+    finally:
+        with prepared:
+            warming = False
+            prepared.notify_all()
+            _schedule()
+
+
 def prepare(args):
     """First answers wait for preparation, without reserving a second model."""
     global warming, last_activity, requested
@@ -523,12 +586,14 @@ def read(args, emit):
     cpu = backend.startswith("cpu_")
     cancel = Event()
     with lock:
-        if active:
+        # Register the replacement immediately so it too can be interrupted.
+        # Only an already cancelled job may still own the worker.
+        if job in active or any(not event.is_set() for event in active.values()):
             raise ValueError("先の読み上げを停止中です。少し待ってからお試しください。")
         active[job] = cancel
     try:
         with prepared:
-            prepared.wait_for(lambda: not warming or cancel.is_set())
+            prepared.wait_for(lambda: cancel.is_set() or (not warming and next(iter(active)) == job))
             if cancel.is_set():
                 return
             try:
@@ -547,8 +612,39 @@ def read(args, emit):
             return performed_text(text, args)
 
         if cpu:
+            chain = args.get("continuity")
+            linked = (backend in ("cpu_balance", "cpu_fast") and isinstance(chain, str)
+                      and JOB_ID.fullmatch(chain) and not args.get("preview") and not args.get("ack_pause"))
+            identity = (chain, backend, settings["speaker"], voice, seed, settings["anchor_style"],
+                        settings["direct"], style, args.get("delivery"), args.get("acting_event"),
+                        args.get("gender"), args.get("dialect"), args.get("english_accent"))
+            carry = args.get("preceding") is True
+
             def render_cpu(text):
-                return _generate_segment(proc, replies, dict(text=perform(text), **settings))
+                nonlocal carry
+                spoken = perform(text)
+                payload = dict(text=spoken, **settings)
+                if proc is not None:
+                    with lock:
+                        previous = getattr(proc, "tail", None)
+                        encoded = getattr(proc, "link_history", None)
+                        _forget_tail(proc)
+                        proc.link_job = job
+                    if linked and carry and previous and previous[0] == identity and monotonic() - previous[1] <= TAIL_SECONDS:
+                        payload["preceding_audio"] = previous[2:]
+                        if encoded:
+                            payload["encoded_history"] = encoded
+                carry = False
+                result = _generate_segment(proc, replies, payload)
+                if linked and proc is not None and result and len(result) <= 1536060:
+                    with lock:
+                        if not cancel.is_set() and proc.link_job == job:
+                            proc.tail = (identity, monotonic(), spoken, result)
+                            proc.tail_timer = Timer(TAIL_SECONDS, _expire_tail, args=(proc,))
+                            proc.tail_timer.daemon = True
+                            proc.tail_timer.start()
+                            carry = True
+                return result
             _stream_parts(parts, render_cpu, emit, cancel, manual, proc)
             return
         with tempfile.TemporaryDirectory(prefix="strata-tts-") as folder:
@@ -569,5 +665,6 @@ def read(args, emit):
     finally:
         with lock:
             active.pop(job, None)
+            prepared.notify_all()
             last_activity = monotonic()
             _schedule()

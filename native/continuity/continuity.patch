@@ -1,0 +1,150 @@
+--- a/src/synthesizer.h
++++ b/src/synthesizer.h
+@@ -129,6 +129,14 @@
+     /** The decoders of the codec that a request chooses from, its own first (codec_decoders()). */
+     const std::vector<std::string> & decoders() const { return decoders_; }
+ 
++    // Same encoder and loudness as a regular continuation. Keep every frame so the
++    // eventual request can still choose its own crop after predicting its length.
++    std::vector<float> encode_previous(const Preceding & p) {
++        int64_t total = 0;
++        return encode_history(p, [](int64_t frames) { return frames; }, total);
++    }
++    std::shared_ptr<Preceding> read_previous(const std::string & bytes) const;
++
+     bool low_memory() const { return low_memory_; }
+     int sample_rate() const { return sample_rate_; }
+     bool guided() const { return sampler_config_.flow == Flow::Rf; }
+@@ -179,6 +187,9 @@
+     LengthLimits length_limits_;
+     int sample_rate_ = 0, codec_hop_ = 0;
+     ConditionCache caption_cache_, style_cache_;
++    // Only the immediately preceding utterance, scoped to this model and decoder lane.
++    std::vector<int32_t> previous_ids_;
++    std::vector<float> previous_text_;
+     TailCut tail_;
+     std::string caption_prefix_, style_prefix_;
+     int64_t caption_max_tokens_ = 0, style_max_tokens_ = 0, speaker_dim_ = 0;
+--- a/src/synthesizer.cpp
++++ b/src/synthesizer.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <algorithm>
+ #include <chrono>
++#include <cstring>
+ #include <cmath>
+ #include <stdexcept>
+ #if defined(__GLIBC__)
+@@ -165,6 +166,19 @@
+     return *codec_;
+ }
+ 
++std::shared_ptr<Preceding> Synthesizer::read_previous(const std::string & bytes) const {
++    const size_t stride = (size_t) latent_dim_ * sizeof(float);
++    if (!continues_ || bytes.empty() || bytes.size() % stride ||
++        bytes.size() / stride > (size_t) ((12 * sample_rate_ + codec_hop_ - 1) / codec_hop_))
++        throw RequestError("invalid_argument", "unexpected history length", "history");
++    auto p = std::make_shared<Preceding>();
++    p->latent.resize(bytes.size() / sizeof(float));
++    std::memcpy(p->latent.data(), bytes.data(), bytes.size());
++    for (float x : p->latent)
++        if (!std::isfinite(x)) throw RequestError("invalid_argument", "invalid history", "history");
++    return p;
++}
++
+ std::vector<float> Synthesizer::encode_history(const Preceding & p, const std::function<int64_t(int64_t)> & last, int64_t & total) {
+     if (!p.latent.empty()) {
+         total = (int64_t) p.latent.size() / latent_dim_;
+@@ -259,8 +273,14 @@
+     std::vector<float> before_state, own_state;
+     if (continuation && !r.length.fixed()) {
+         before = text_.ids(normalize_text(r.original_text), text_.max_tokens(), "the original text", "original_text");
+-        before_state = text_.encode(before);
++        // Match the exact tokens. Joined text is always encoded with its full context.
++        if (before == previous_ids_ && !previous_text_.empty()) before_state = std::move(previous_text_);
++        else before_state = text_.encode(before);
+         own_state = text_.encode(own);
++    }
++    if (!low_memory_ && !r.length.fixed()) {
++        previous_ids_ = own;
++        previous_text_ = continuation ? own_state : c.text;
+     }
+     if (untagged && Sampler::tags_guided(guidance)) {
+         // The text without its tags, for the branch of the guidance that leaves them out.
+@@ -270,25 +290,25 @@
+     }
+     // A caption is tokenized as it is written, after <s>, as the runtime's caption tokenizer takes it.
+     if (!caption.empty()) {
+-        if (const CachedCondition * cached = low_memory_ ? caption_cache_.find(caption) : nullptr) {
++        if (const CachedCondition * cached = caption_cache_.find(caption)) {
+             c.caption = cached->state;
+             c.caption_tokens = cached->tokens;
+         } else {
+             const std::vector<int32_t> ids_c = text_.ids(caption, caption_max_tokens_, "the voice caption", "voice_caption");
+             c.caption = text_.encode(ids_c, Condition::Caption);
+             c.caption_tokens = (int64_t) ids_c.size();
+-            if (low_memory_) caption_cache_.put(caption, {c.caption, c.caption_tokens});
++            caption_cache_.put(caption, {c.caption, c.caption_tokens});
+         }
+     }
+     if (!style.empty()) {
+-        if (const CachedCondition * cached = low_memory_ ? style_cache_.find(style) : nullptr) {
++        if (const CachedCondition * cached = style_cache_.find(style)) {
+             c.style = cached->state;
+             c.style_tokens = cached->tokens;
+         } else {
+             const std::vector<int32_t> ids_s = text_.ids(style, style_max_tokens_, "the style caption", "instructions");
+             c.style = text_.encode(ids_s, Condition::Style);
+             c.style_tokens = (int64_t) ids_s.size();
+-            if (low_memory_) style_cache_.put(style, {c.style, c.style_tokens});
++            style_cache_.put(style, {c.style, c.style_tokens});
+         }
+     }
+     if (low_memory_) trim_memory();
+--- a/tools/worker.cpp
++++ b/tools/worker.cpp
+@@ -303,6 +303,23 @@
+                                                            " an id that no request in flight has",
+                                    "id");
+             }
++            // Private single-lane worker. No history kept in the native process between requests.
++            if (kind == "prime") {
++                const auto * raw = member("pcm");
++                if (lanes || !synth.continues() || !raw || !std::holds_alternative<std::string>(*raw)
++                    || std::get<std::string>(*raw).size() > 12u * 48000 * 2 * 4 / 3)
++                    throw RequestError("invalid_argument", "invalid previous audio", "pcm");
++                Collecting audio;
++                read_chunk({{"seq", 0.0}, {"pcm", *raw}}, audio);
++                Preceding p;
++                p.sample_rate = 48000;
++                p.samples.reserve(audio.pcm.size());
++                for (int16_t value : audio.pcm) p.samples.push_back((float) value / 32768.0f);
++                const auto latent = synth.encode_previous(p);
++                write_line("{\"type\":\"primed\",\"id\":" + json_string(id) + ",\"history\":\"" +
++                    base64(reinterpret_cast<const uint8_t *>(latent.data()), latent.size() * sizeof(float)) + "\"}");
++                continue;
++            }
+             if (kind == "info") {
+                 write_line("{\"type\":\"end\",\"id\":" + json_string(id) + information + "}");
+                 continue;
+@@ -333,7 +350,7 @@
+             if (!text || !std::holds_alternative<std::string>(*text)) throw RequestError("invalid_argument", "a synthesis needs a text", "text");
+             Values values = defaults;
+             for (const auto & [key, value] : request) {
+-                if (key != "type" && key != "id" && key != "text" && key != "sample_rate") values[key] = value;
++                if (key != "type" && key != "id" && key != "text" && key != "sample_rate" && key != "history") values[key] = value;
+             }
+             const auto voice = values.find("voice");
+             if (voice == values.end() || !std::holds_alternative<std::string>(voice->second)) {
+@@ -351,6 +368,11 @@
+                 preceding->sample_rate = sample_rate;
+                 r.preceding = std::move(preceding);
+             }
++            if (const auto * history = member("history")) {
++                if (lanes || chunks || !std::holds_alternative<std::string>(*history))
++                    throw RequestError("invalid_argument", "invalid history", "history");
++                r.preceding = synth.read_previous(base64_decode(std::get<std::string>(*history)));
++            }
+             Job job{id, std::move(r), &found->second, found->first == "none"};
+             if (lanes) lanes->push(std::move(job));
+             else speak(synth, job);

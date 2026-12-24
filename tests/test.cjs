@@ -27,6 +27,11 @@ let browser;
  await p.reload();await has('キー未設定');
  if(!await p.isVisible('#network'))await click('#setup');await p.fill('#secret','mock-12345');await click('#saveKey');await has('接続済み');
  await p.reload();await has('接続済み');
+ if(process.env.TEST_CONTINUITY){await require('./continuity.cjs')(p,click,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_SHARE){await require('./share_ui.cjs')(p,click);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_RECALL){await require('./memory_ui.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_ECO){await require('./eco_ui.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_DIALOGUE){await require('./dialogue_guard.cjs')(p);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_HAAS15){await require('./haas_ui.cjs')(p,click,saveSettings,has);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_SETTINGS_PAGES){await require('./settings_pages.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_RELOAD){
@@ -51,6 +56,11 @@ let browser;
   console.log('PASS reload',loads);return;
  }
  if(process.env.TEST_MODEL_UI){await require('./model_ui.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_CONTINUITY){await require('./continuity.cjs')(p,click,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_SHARE){await require('./share_ui.cjs')(p,click);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_RECALL){await require('./memory_ui.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_ECO){await require('./eco_ui.cjs')(p,click,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_DIALOGUE){await require('./dialogue_guard.cjs')(p);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_HAAS15){await require('./haas_ui.cjs')(p,click,saveSettings,has);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_HEADER){
   const snap=process.env.TEST_HEADER;
@@ -186,27 +196,27 @@ let browser;
     cases.push({label,tts:v.tts,text:readingText(text||v.sample,v),prompt:v.prompt,key:v.key});
    };
    const initial={...opts,ttsTone:true,ttsEnding:'',ttsGender:'auto',ttsPreset:'character',ttsMode:'fixed',ttsStyle:'character',ttsDialect:'auto'};
-   const currentVoice=voiceProfile({...initial,ttsCharacter:'ai'});
+   const currentVoice=voiceProfile({...initial,ttsCharacter:'kei'});
    const combined=voiceProfile({...initial,ttsCharacter:'nanoda',ttsDialect:'博多弁'});
    check(readingText('今日はよか天気ばい。行きたくなるばい！「よか天気ばい。」',combined)==='今日はよか天気なのだ。行きたくなるのだ！よか天気ばい。','combined inflection');
    check(readingText('ほんまにええ朝やにゃー。',voiceProfile({...initial,ttsCharacter:'osaka',ttsEnding:'nya'}))==='ほんまにええ朝にゃー。','double ending');
    const nya=voiceProfile({...initial,ttsCharacter:'osaka',ttsEnding:'nya'});
    check(readingText('ほんまに最高の朝やなあ、さんぽいこ！',nya)==='ほんまに最高の朝にゃー、さんぽいこ！','drawn out ending');
    const reiHistory=priorVoiceStyles([{role:'assistant',voicePersona:'osaka|大阪弁'},{role:'assistant',voicePersona:'hakata|博多弁'}],currentVoice);
-   check(reiHistory({role:'assistant',voicePersona:'ai'},'スマホくらいやの。持っていってもええで。')==='スマホくらいです。持っていってもいいですよ。','Osaka via Hakata');
+   check(reiHistory({role:'assistant',voicePersona:'kei'},'スマホくらいやの。持っていってもええで。')==='スマホくらいです。持っていってもいいですよ。','Osaka via Hakata');
    const koharu=voiceProfile({...initial,ttsCharacter:'hakata'});
    check(readingText('今日はええ天気やで。「いい天気やで。」',koharu)==='今日はよか天気ばい。いい天気やで。','Hakata transfer');
    check(readingText('今日はよか天気ばい。',voiceProfile({...initial,ttsCharacter:'osaka'}))==='今日はええ天気やで。','Osaka transfer');
    const records=[['hakata|博多弁','よか天気ばい。'],['osaka|大阪弁','何でも聞くで。'],['ai|京都弁','ほんまにおおきに。'],['ai|広島弁','ほいじゃ、心配いらんけえね。'],['ai|江戸弁','てやんでい！任せときな。'],['maid','ご主人様。'],['nanoda','お答えなのだ。'],...Object.entries(endings).map(([key,[suffix]])=>['ai|end:'+key,'準備万端'+suffix+'。'])];
    for(const [voicePersona,text] of records){
-    const old={role:'assistant',voicePersona},next={role:'assistant',voicePersona:'ai'};
+    const old={role:'assistant',voicePersona},next={role:'assistant',voicePersona:'kei'};
     const clean=priorVoiceStyles([old],currentVoice);
     check(clean(next,text)!==text,'history '+voicePersona);
     check(clean({role:'user'},text)===text&&clean(next,'「'+text+'」')==='「'+text+'」','protected');
     check(priorVoiceStyles([],currentVoice)(next,text)===text,'unrelated');
    }
    const regular='やばい。ぜったい。もったいない。';
-   check(priorVoiceStyles([{role:'assistant',voicePersona:'hakata|博多弁'}],currentVoice)({role:'assistant',voicePersona:'ai'},regular)===regular,'unrelated words');
+   check(priorVoiceStyles([{role:'assistant',voicePersona:'hakata|博多弁'}],currentVoice)({role:'assistant',voicePersona:'kei'},regular)===regular,'unrelated words');
    const lord=voiceProfile({...initial,ttsCharacter:'nobunaga'});
    check(readingText('はい、準備万端です。',lord)==='であるか。準備万端であるか。','ack');
    check(readingText('であるか。',lord)==='であるか。','single ack');
@@ -258,18 +268,18 @@ let browser;
    }
    function dialectCue(d,e){return d&&e&&({'大阪弁':'ほんま','博多弁':'よか','京都弁':'ほんま','広島弁':'ぶち','江戸弁':'てやんでい'})[d]}
    for(const [key,d] of Object.entries({osaka:'大阪弁',hakata:'博多弁',kyoto:'京都弁',hiroshima:'広島弁',edo:'江戸弁'})){
-    sample('rei-'+key,{...initial,ttsCharacter:'ai',ttsDialect:d});
+    sample('rei-'+key,{...initial,ttsCharacter:'kei',ttsDialect:d});
    }
-   for(const k of Object.keys(endings))sample('suffix-'+k,{...initial,ttsCharacter:'ai',ttsEnding:k},'準備は万端です。');
-   sample('rei-male',{...initial,ttsCharacter:'ai',ttsGender:'male'});
+   for(const k of Object.keys(endings))sample('suffix-'+k,{...initial,ttsCharacter:'kei',ttsEnding:k},'準備は万端です。');
+   sample('rei-male',{...initial,ttsCharacter:'kei',ttsGender:'male'});
    sample('ren-female',{...initial,ttsCharacter:'butler',ttsGender:'female'});
    sample('suzu-male',{...initial,ttsCharacter:'nanoda',ttsGender:'male'});
    sample('osaka-nya',{...initial,ttsCharacter:'osaka',ttsEnding:'nya',ttsStyle:'bright'});
    sample('hakata-nanoda',{...initial,ttsCharacter:'hakata',ttsEnding:'nanoda'});
    sample('suzu-hakata',{...initial,ttsCharacter:'nanoda',ttsDialect:'博多弁'});
    sample('akari-off',{...initial,ttsCharacter:'osaka',ttsTone:false});
-   sample('rei-direct',{...initial,ttsCharacter:'ai',ttsMode:'direct'});
-   sample('rei-return',{...initial,ttsCharacter:'ai'});
+   sample('rei-direct',{...initial,ttsCharacter:'kei',ttsMode:'direct'});
+   sample('rei-return',{...initial,ttsCharacter:'kei'});
    return {switches,settings,failures,cases};
   });
   if(process.env.TEST_VOICE_OUT)require('node:fs').writeFileSync(process.env.TEST_VOICE_OUT,JSON.stringify(result,null,2));
@@ -292,7 +302,7 @@ let browser;
   assert.equal((await select('osaka')).speaker,'osaka');
   reply='合言葉は青い風船やで。いつでも聞くで。';await talk('合言葉は青い風船です。覚えてね。');
   assert.match(chats.at(-1)[0].content,/大阪弁/);
-  assert.equal((await select('ai')).speaker,'ai');
+  assert.equal((await select('kei')).speaker,'kei');
   await p.evaluate(()=>{$('talkGender').value='female';$('talkGender').dispatchEvent(new Event('change'))});
   const mixed=['もちろんやん。何でも聞くで。','今の話、覚えてるねん。','そうなんちゃう？いつでも聞くで。','お話なら聞くで。','気分が変わるやん。','何か話したいことある？いつでも聞くで。','ザ・ワールド！ 時間止まるで。かっこいいやろ！'];
   for(const line of mixed){reply=line;await talk('ほかには？')}
@@ -354,7 +364,7 @@ let browser;
   assert.equal(await p.evaluate(()=>current.messages[1].content),'やあヒナ、またね！');
   await p.reload();await has('接続済み');await click('#prefs');
   assert.equal(await p.inputValue('#userName'),'タカさん');
-  await goSettings('voice');await p.selectOption('#ttsCharacter','ai');await saveSettings();
+  await goSettings('voice');await p.selectOption('#ttsCharacter','kei');await saveSettings();
   reply='レイさん、こんにちは。';
   assert.equal(await talk(),'タカさん、こんにちは。');
   assert.match(calls.at(-1)[0].content,/あなた自身の名前は「レイ」/);
@@ -449,8 +459,8 @@ let browser;
   }
   await p.selectOption('#ttsEnding','plain');await p.selectOption('#ttsCharacter','nanoda');
   assert.equal(await p.inputValue('#ttsEnding'),'');
-  assert.equal(await p.locator('#ttsCharacter option:not([value=""])').count(),15);
-  assert.equal(await p.locator('#talkVoice option:not([value=""])').count(),15);
+  assert.equal(await p.locator('#ttsCharacter option:not([value=""])').count(),13);
+  assert.equal(await p.locator('#talkVoice option:not([value=""])').count(),13);
   await saveSettings();await p.fill('#prompt','ちょっと教えて');await click('#send');await has('再生成');
   const read=async()=>{await click('[data-read-answer]');await p.waitForFunction(()=>!speech);return spoken.at(-1)};
   assert.equal(await read(),'ドーパミンは、やる気や集中力、快感などを司る神経伝達物質なのだ。脳の報酬系に関わり、目標を達成したときに出るのだ。運動の調整にも関係しているのだ。');
@@ -649,6 +659,12 @@ let browser;
  const feed=(ms,value=0)=>p.evaluate(([ms,value])=>window.feed(ms,value),[ms,value]);
  if(process.env.TEST_GUIDE){await require('./guide.cjs')(p,click,goSettings,feed);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_SOCIAL){await require('./social.cjs')(p,click);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_ART_SCENE){await require('./art_scene.cjs')(p,click,feed,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_ART_TALK){await require('./art_talk.cjs')(p,click,feed);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_STAMPS){await require('./stamps.cjs')(p,click,feed,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_GUIDES){await require('./meguru_guides.cjs')(p,click,feed,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_MEGURU){await require('./meguru.cjs')(p,click,feed,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
+ if(process.env.TEST_PROACTIVE){await require('./proactive.cjs')(p,click,feed);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_ACK){await require('./ack.cjs')(p,click,feed,goSettings,saveSettings);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_LOOP_CPU){await require('./research_cpu.cjs')(p,click,feed);assert.deepEqual(errors,[]);return}
  if(process.env.TEST_RESEARCH){await require('./research.cjs')(p,click,saveSettings,goSettings,feed);assert.deepEqual(errors,[]);return}
@@ -781,7 +797,7 @@ let browser;
   await p.selectOption('#ttsStyle','custom');await p.fill('#ttsStyleCustom','お茶目に');
   await p.fill('#ttsPersonality','時々冗談を言う');
   await p.selectOption('#ttsEnding','nya');await p.selectOption('#ttsEnding','');
-  await p.selectOption('#ttsCharacter','ai');assert.equal(await p.inputValue('#ttsPersonality'),'');
+  await p.selectOption('#ttsCharacter','kei');assert.equal(await p.inputValue('#ttsPersonality'),'');
   await p.selectOption('#ttsCharacter','yui');assert.equal(await p.inputValue('#ttsCustom'),'透明感のある女性の声');
   await click('#settings [data-close]');await p.reload();await has('接続済み');await click('#prefs');
   await goSettings('voice');await p.selectOption('#ttsCharacter','yui');assert.equal(await p.inputValue('#ttsStyleCustom'),'お茶目に');
@@ -811,7 +827,7 @@ let browser;
   const profile=await p.evaluate(()=>voiceProfile(opts).tts);assert.match(profile.reference,/^[a-f0-9]{64}$/);
   assert.equal(profile.seed,posted[1].seed);
   await click('#prefs');await goSettings('voice');await p.fill('#ttsCustom','再調整した澄んだ声');await saveSettings();
-  await click('#prefs');await goSettings('voice');await p.selectOption('#ttsCharacter','ai');await p.selectOption('#ttsCharacter',id);
+  await click('#prefs');await goSettings('voice');await p.selectOption('#ttsCharacter','kei');await p.selectOption('#ttsCharacter',id);
   assert.equal(await p.inputValue('#ttsCustom'),'再調整した澄んだ声');
   await p.fill('#ttsCustom',await p.evaluate(id=>desk.presets[id].settings.ttsCustom,id));await saveSettings();
   const pron=await p.evaluate(()=>['auto','native','terms','ja'].map(readMode=>acting.pronunciation({...opts,readMode,readTerms:'ABC → エービーシー'})('GitHub と 128GB ABC')));
@@ -910,7 +926,7 @@ let browser;
   }
   assert.match(voices[0].text,/ストラータ と コデックス/);
   assert.match(voices[1].delivery,/happy/);assert.equal(voices[1].acting_event,'');
-  assert.deepEqual(voices.slice(2).map(v=>v.speaker),['little','ai','miu']);
+  assert.deepEqual(voices.slice(2).map(v=>v.speaker),['little','kei','miu']);
   assert.equal(voices.at(-1).mode,'fixed');
   assert.deepEqual(voices.slice(2).map(v=>v.text),['やった！ 楽しい！','こんにちは。','その後。']);
   await goSettings('acting');await p.selectOption('#emotionLevel','rich');await p.selectOption('#actingLevel','rich');
@@ -1100,7 +1116,7 @@ let browser;
   const states=await p.evaluate(()=>window.states);
   for(const phase of ['hearing','speaking','preparing'])assert.ok(states.some(([mode,state])=>mode==='round'&&state===phase),phase);
   if(!await p.isVisible('#talkCut'))await click('#talkDetails');await click('#talkCut');await togglePet(false);
-  await p.selectOption('#talkVoice','ai');
+  await p.selectOption('#talkVoice','kei');
   assert.deepEqual(await p.evaluate(()=>[opts.ttsAccent,opts.ttsDialect,opts.ttsEnding,opts.voicePet]),['auto','auto','','off']);
   await togglePet(true);
   await pet('#talkSprite','full','full','listening');
@@ -1406,7 +1422,7 @@ let browser;
    }
   }
   await click('#prefs');
-  assert.equal(await p.locator('#ttsCharacter option:not([value=""])').count(),15);
+  assert.equal(await p.locator('#ttsCharacter option:not([value=""])').count(),13);
   assert.equal(await p.evaluate(()=>characters.size),65);
   for(const id of await p.evaluate(()=>Array.from(featuredVoices))){
    await goSettings('voice');await p.selectOption('#ttsCharacter',id);
@@ -1438,7 +1454,7 @@ let browser;
   await goSettings('voice');await click('#ttsPreview');await p.waitForFunction(()=>speech?.audio.currentTime>0);
   assert.equal(calls.at(-1).gender,'female');assert.equal(calls.at(-1).dialect,'');
   assert.doesNotMatch(calls.at(-1).text,/任しとき/);await click('#ttsPreview');
-  assert.deepEqual(errors,[]);console.log('PASS 5 voice lengths, 15 visible characters, tone off, same-chat voice reset, preview, speed, voice turn, resume, manual replay, stop');
+  assert.deepEqual(errors,[]);console.log('PASS 5 voice lengths, 13 visible characters, tone off, same-chat voice reset, preview, speed, voice turn, resume, manual replay, stop');
   return;
  }
  if(process.env.TEST_REDDIT_URL){

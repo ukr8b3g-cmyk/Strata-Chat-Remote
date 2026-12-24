@@ -10,11 +10,16 @@ module.exports=async(p,click,feed)=>{
  await p.route('**/chat',async r=>{
   questions.push(r.request().postDataJSON());
   if(slow){slow=false;await p.waitForTimeout(1400)}
+  if(realTTS&&process.env.TEST_LINK_DELAY)await p.waitForTimeout(Number(process.env.TEST_LINK_DELAY));
   if(realTTS)return r.fulfill({body:JSON.stringify({text:'今日は、地球と月についてお話をしましょう。月は地球の周りを回っています。夜空を見上げてみてください。'})+'\n{"done":true}\n'});
   return r.fulfill({body:'{"text":"回答を続けます。"}\n{"done":true}\n'});
  });
  await p.route('**/tts',r=>{tts.push(r.request().postDataJSON());if(realTTS)return r.continue();return r.fulfill({body:(JSON.stringify({wav})+'\n').repeat(4)+'{"done":true}\n'})});
  await p.reload();await p.waitForFunction(()=>config?.saved&&$('model').value);
+ if(process.env.TEST_LINK_BARGE)await p.evaluate(mode=>{opts.voiceContinuity=mode;opts.ttsCharacter='yui';opts.backchannel='off'},process.env.TEST_LINK_BARGE);
+ if(process.env.TEST_ECO_BARGE)await p.evaluate(()=>ecoUI.toggle(true));
+ if(process.env.TEST_MEMORY_BARGE)await p.evaluate(()=>{opts.memoryMode='auto';opts.memRemote=true;memoryUI.refresh()});
+ if(process.env.TEST_BARGE_STAMPS)await p.evaluate(()=>{opts.stampEnabled=true});
  await p.fill('#prompt','保存中の下書き');
  await click('#voiceTalk');
  const listen=()=>p.waitForFunction(()=>window.feed&&!speech&&!job&&$('voiceTalk').dataset.phase==='listening');
@@ -34,6 +39,16 @@ module.exports=async(p,click,feed)=>{
   await speak();assert.equal(await p.evaluate(()=>current.messages.at(-2).content),text);
   assert(await p.isVisible('#talkEntry'));
  };
+ if(process.env.TEST_ECO_BARGE){
+  transcript='30分後に休憩を知らせて。';
+  await feed(480,.1);await feed(1600);await speak();
+  const alarmSpeech=await p.evaluate(()=>speech.id);
+  assert.equal(questions.length,1);
+  assert.equal(await p.evaluate(async()=>(await api('eco',{op:'list'})).items.filter(i=>i.body==='休憩').length),1);
+  transcript='ストップ';await feed(240,.07);assert(await held());await feed(1600);await listen();
+  assert(stops.includes(alarmSpeech));assert.equal(questions.length,1);
+  console.log('PASS voice alarm, zero inference, spoken notice interrupt');
+ }
  const url='https://example.org/test?q=1';
  await p.fill('#talkText',url);assert(await p.isVisible('#talkUrlHint'));
  await p.dispatchEvent('#talkText','keydown',{key:'Enter',isComposing:true});
@@ -59,8 +74,8 @@ module.exports=async(p,click,feed)=>{
  assert.equal(await p.getAttribute('#talkMute','aria-pressed'),'true');
  await click('#talkMute');
  await p.waitForTimeout(1500); // A late, cancelled reply must not replace the new turn.
- await check('ミュートのままで質問');assert.equal(tts.length,5);
- assert.equal(count,4);
+ await check('ミュートのままで質問');assert.equal(tts.length,5+(process.env.TEST_ECO_BARGE?1:0)); // Extra alarm acknowledgement.
+ assert.equal(count,4+(process.env.TEST_ECO_BARGE?2:0)); // Alarm request and stop.
  const n=questions.length;
  await type('短く言って');await check('直前の質問に一文で短く答えてください。');
  assert.equal(questions.length,n+1);
@@ -71,7 +86,17 @@ module.exports=async(p,click,feed)=>{
  if(process.env.TEST_BARGE_CPU){
   p.setDefaultTimeout(45000);
   await click('#talkCut');await listen();realTTS=true;
+  if(process.env.TEST_LINK_BARGE==='linked'){
+   await type('月の話をしてください');await check('月の話をしてください');await listen();
+  }
   await type('長い話をしてください');await check('長い話をしてください');
+  if(process.env.TEST_LINK_BARGE==='linked'){
+   assert.equal(tts.at(-1).preceding,true);
+   assert.ok(await p.evaluate(()=>speech.metrics.continued>0));
+   console.log('PASS real cross-turn prefix',await p.evaluate(()=>({continued:speech.metrics.continued,primed:speech.metrics.primed,first:speech.metrics.playAt-speech.metrics.start})));
+   if(process.env.TEST_LINK_DELAY&&process.env.STRATA_LINK_ENGINE!=='0')
+    assert.ok(await p.evaluate(()=>speech.metrics.primed>0));
+  }
   assert.equal(tts.at(-1).engine,'cpu_balance');
  }
  const interrupted=await p.evaluate(()=>speech.id);
@@ -97,6 +122,7 @@ module.exports=async(p,click,feed)=>{
  await feed(1700);
  await p.waitForFunction(()=>current.messages.at(-2)?.content.includes('東京'));await speak();
  assert(stops.includes(interrupted));
+ if(process.env.TEST_LINK_BARGE)assert.ok(!tts.at(-1).preceding,'stale prefix on interruption');
  assert.equal(questions.length,before+1);console.log('Haas Q4',await p.evaluate(()=>current.messages.at(-2).content));
  await click('#talkCut');await listen();
  await click('#voiceTalk');if(realTTS){

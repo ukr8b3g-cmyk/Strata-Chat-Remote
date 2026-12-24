@@ -95,7 +95,7 @@ class Desktop:
     def __init__(self, data, icon):
         self.path = data / 'window.json'
         self.icon = str(icon)
-        self.prefs = dict(startup='remember', tray=True, closeTray=True)
+        self.prefs = dict(startup='remember', tray=False, closeTray=True)
         try:
             self.prefs.update(json.loads(self.path.read_text()))
         except (OSError, ValueError):
@@ -178,6 +178,17 @@ class Desktop:
                 pos.show = 3 if mode == 'max' or (mode in ('remember','tray') and self.prefs.get('maximized')) else 1
                 u.SetWindowPlacement(P(h), c.byref(pos))
         return True
+
+    def alert_eco(self):
+        # Do not expose the reminder text on the Windows lock screen.
+        if self.hidden and hasattr(self,'nid'):
+            info=Icon(c.sizeof(Icon),self.manager,1,16)
+            info.title='Strata Chat'
+            info.info='リマインダーの時刻です。Ecoで確認してください。'
+            info.infoflags=1
+            shell.Shell_NotifyIconW(1,c.byref(info))
+        elif self.hwnd and u.IsWindow(P(self.hwnd)):
+            u.FlashWindow(P(self.hwnd),True)
 
     def remove(self):
         if self.hidden:

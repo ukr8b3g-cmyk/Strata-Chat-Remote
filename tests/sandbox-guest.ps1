@@ -1,4 +1,4 @@
-param([string]$Scenario)
+﻿param([string]$Scenario)
 $ErrorActionPreference='Stop'
 if ($env:USERNAME -ne 'WDAGUtilityAccount' -or !(Test-Path C:\ChatResult) -or !(Test-Path C:\ChatDist)) {throw 'This test only runs inside Windows Sandbox'}
 function Record-Test([string]$Message) {Add-Content C:\ChatResult\result.txt -Encoding utf8 -Value ("$(Get-Date -Format HH:mm:ss) "+$Message)}
@@ -52,8 +52,8 @@ function Check-Links([string]$Title='Strata Chat Remote') {
   $link=$shell.CreateShortcut($linkPath)
   if($link.TargetPath -ne $exe -or $link.WorkingDirectory -ne "$dir\app"){throw 'shortcut'}
  }
- if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.2.8'){throw 'Wrong package version'}
- Record-Test "PASS $Title v0.2.8 desktop + Start"
+ if((Get-Content -LiteralPath "$dir\app\remote-package.txt" -Raw).Trim() -ne 'Strata Chat Remote 0.3.0'){throw 'Wrong package version'}
+ Record-Test "PASS $Title v0.3.0 desktop + Start"
 }
 $url='http://127.0.0.1:49373'
 function Check-Chat {

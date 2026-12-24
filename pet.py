@@ -13,9 +13,51 @@ P = c.c_void_p
 u, g = c.windll.user32, c.windll.gdi32
 for fn in (g.CreateCompatibleDC, g.CreateDIBSection, g.SelectObject):
     fn.restype = P
-SIZE = 111
+SIZE = 131
 u.MonitorFromRect.restype = P
-SHEETS = {"plush": ("pet-beret.png", 5, 4)}
+SHEETS = {"plush": ("pet-beret.png", 5, 4), "full": ("avatar-full.png", 4, 5)}
+
+@lru_cache(maxsize=1)
+def full_sheet():
+    from PIL import Image
+    with Image.open(Path(__file__).with_name("avatar-full.png")) as sheet:
+        return sheet.convert("RGBA")
+
+@lru_cache(maxsize=12)
+def full_frame(size, tile):
+    from PIL import Image
+    x,y = tile%4*512,tile//4*512
+    img = full_sheet().crop((x,y,x+512,y+512))
+    return img.resize((size,size),Image.Resampling.LANCZOS).convert("RGBa").tobytes("raw","BGRa")
+
+@lru_cache(maxsize=12)
+def thinking_sprite(size, tile, beat):
+    from PIL import Image, ImageDraw
+    bg,mask=backdrop(size)
+    frame=bg.copy()
+    x,y=tile%4*512,tile//4*512
+    pose=full_sheet().crop((x+42,y,x+470,y+428))
+    frame.alpha_composite(pose.resize((size,size),Image.Resampling.LANCZOS))
+    draw=ImageDraw.Draw(frame)
+    for i in range(3):
+        cx,cy,r=size*(.42+.08*i),size*.9,size*(.026 if i==beat else .015)
+        draw.ellipse((cx-r,cy-r,cx+r,cy+r),fill="#86efd4" if i==beat else "#416261")
+    frame.putalpha(mask)
+    return frame.convert("RGBa").tobytes("raw","BGRa")
+
+def full_pose(phase,t,lip,greeting):
+    if phase in ("waiting","preparing"):
+        return cycle(((280,16),(240,17),(750,18),(430,16),(240,17),(900,18),(480,19)),t)
+    if phase.startswith("speaking"):
+        if not lip:return 2 if t%4.2>4.06 else 4
+        if phase=="speaking-joy" and t%4<.65:return 12
+        if phase=="speaking-surprise" and t<.5:return 13
+        return 5 if lip in (3,5) else 6
+    if phase in ("muted","paused"):return 15
+    if greeting and t<.85:return 14
+    if phase=="hearing":return cycle(((860,7),(520,0),(150,2),(860,8),(600,4)),t)
+    return cycle(((1050,0),(900,1),(125,2),(800,3),(850,7),(680,4),(620,11),(900,0),(125,2),(680,9),(640,10)),t)
+
 
 
 # Centers of the embroidered smile on the 418 px animation cells.
@@ -187,7 +229,7 @@ class Animation:
             self.state = (skin, phase)
             self.start = now
             self.action = None
-            if skin == "plush" and phase == "listening" and (
+            if skin in SHEETS and phase == "listening" and (
                     not previous or previous[0] != skin or previous[1] in ("idle", "paused")):
                 self.play("hello", now)
         if self.action:
@@ -230,10 +272,18 @@ class Pet:
         self.size=owner.prefs.get("petSize",SIZE)
         if type(self.size) is not int or not 72<=self.size<=640:
             self.size=SIZE
-        self.pending=None
+        self.size=min(self.size,300)
+        self.full=False
+        self.reflow=False
+        self.pending={}
         self.moving=False
         self.show_minimized=True
         self.dismissed=threading.Event()
+        self.menu_changed=threading.Event()
+        self.header_rect=None
+        self.menu_style=None
+        self.style="small"
+        self.drag_full=False
         if owner.prefs.get("petDismissed"):
             self.dismissed.set()
         self.hide_pressed=False
@@ -256,6 +306,12 @@ class Pet:
         wc = cls(0, self.proc, 0, 0, instance, None, None, None, None, name)
         u.RegisterClassW(c.byref(wc))
 
+    def size_for(self,full):
+        if full in self.pending:return self.pending[full]
+        if full==self.full:return self.size
+        value=self.owner.prefs.get("fullPetSize" if full else "petSize")
+        return min(value,640 if full else 300) if type(value) is int and 72<=value<=640 else (320 if full else SIZE)
+
     def update(self, args):
         skin, phase = args.get("skin"), args.get("phase")
         if skin not in ("off", *SHEETS) or phase not in (
@@ -268,6 +324,8 @@ class Pet:
         if seq[0] and seq<=self.seq:
             return {"ok":True}
         self.seq=seq
+        if args.get("style") in ("small","full") and not self.menu_style:
+            self.style=args["style"]
         size=self.size
         track=args.get("track","")
         if not re.fullmatch("[0-5]{0,6000}",track):
@@ -279,7 +337,7 @@ class Pet:
             self.dismissed.clear()
         self.show_minimized = args.get("showMinimized", True) is True
         self.request = (skin, phase, now + 30)
-        return {"ok": not self.error,"size":self.size}
+        return {"ok": not self.error,"size":self.size_for(skin=="full")}
 
     def bounds(self, x, y, size):
         class Info(c.Structure):
@@ -294,9 +352,17 @@ class Pet:
         u.SystemParametersInfoW(48,0,c.byref(r),0)
         return r
 
-    def fit(self,x,y,size):
-        r=self.bounds(x,y,size)
-        return max(r.left,min(x,r.right-size)),max(r.top,min(y,r.bottom-size))
+    @staticmethod
+    def layout(r, size, full, saved=None):
+        width,height=r.right-r.left,r.bottom-r.top
+        pad=min(12,max(0,(min(width,height)-72)//2)) if full else 0
+        size=max(1,min(size,width-2*pad,height-2*pad))
+        if not full:
+            gap=min(40,round(height*.035),height-size)
+            return ((r.left+r.right-size)//2,r.top+gap),size
+        x,y=saved or (r.right-pad-size,r.top+round(height*.18))
+        return (max(r.left+pad,min(x,r.right-pad-size)),
+                max(r.top+pad,min(y,r.bottom-pad-size))),size
 
     def dismiss(self):
         if self.slider:
@@ -306,27 +372,23 @@ class Pet:
         self.hide_pressed=False
 
     def resize(self, value, persist=True):
-        value=max(72,min(int(value),640))
-        old=self.size
-        if old!=value:
+        value=max(72,min(int(value),640 if self.full else 300))
+        if self.size!=value:
             portrait.cache_clear()
             layer.cache_clear()
-        if old!=value and self.last:
-            x,y=self.position
-            self.position=self.fit(x+old//2-value//2,y+old//2-value//2,value)
         self.size=value
+        if self.last:
+            self.position=self.placement()
         if persist:
-            changes=dict(petSize=value)
-            if self.last:
-                changes["petPos"]=list(self.position)
-            self.owner.save(**changes)
+            self.owner.save(**{"fullPetSize" if self.full else "petSize":value})
 
-    def slider_pixels(self):
+    def slider_pixels(self,preview=None):
         from PIL import Image, ImageDraw, ImageFont
-        img=Image.new("RGBA",(368,56))
+        img=Image.new("RGBA",(368,158))
         draw=ImageDraw.Draw(img)
-        draw.rounded_rectangle((0,0,367,55),16,fill="#182029",outline="#43545d")
-        x=24+round((self.size-72)*174/568)
+        draw.rounded_rectangle((0,0,367,157),16,fill="#182029",outline="#43545d")
+        small=preview if preview and not self.drag_full else self.size_for(False)
+        x=24+round((small-72)*174/228)
         draw.rounded_rectangle((24,25,198,31),3,fill="#43545d")
         draw.rounded_rectangle((24,25,x,31),3,fill="#79e2c6")
         draw.ellipse((x-9,19,x+9,37),fill="#87efd4")
@@ -334,10 +396,22 @@ class Pet:
             font=ImageFont.truetype("segoeui.ttf",15)
         except OSError:
             font=ImageFont.load_default()
-        draw.text((213,17),str(self.size)+" px",font=font,fill="#f5fafa")
+        draw.text((213,25),str(small)+" px",anchor="lm",font=font,fill="#f5fafa")
         draw.rounded_rectangle((277,9,357,46),10,fill="#30464d",outline="#52666c")
         try:
             font=ImageFont.truetype("meiryo.ttc",14)
+            large=preview if preview and self.drag_full else self.size_for(True)
+            x=24+round((large-72)*174/568)
+            draw.rounded_rectangle((24,66,198,72),3,fill="#43545d")
+            draw.rounded_rectangle((24,66,x,72),3,fill="#79e2c6")
+            draw.ellipse((x-9,60,x+9,78),fill="#87efd4")
+            draw.text((213,69),str(large)+" px",anchor="lm",font=font,fill="#f5fafa")
+            draw.text((317,69),"全身",anchor="mm",font=font,fill="#edfaf7")
+            draw.text((18,89),"音声会話中の姿　　サイズ調整：上段は丸型、下段は全身",font=ImageFont.truetype("meiryo.ttc",12),fill="#b9c9d3")
+            for left,right,mode,label in [(12,179,"small","丸型"),(189,355,"full","全身")]:
+                chosen=self.style==mode
+                draw.rounded_rectangle((left,111,right,146),9,fill="#79e2c6" if chosen else "#30464d")
+                draw.text(((left+right)//2,128),label,anchor="mm",font=font,fill="#102629" if chosen else "#edfaf7")
             draw.text((317,27),"非表示",anchor="mm",font=font,fill="#edfaf7")
         except OSError:
             draw.text((317,27),"Hide",anchor="mm",font=font,fill="#edfaf7")
@@ -349,18 +423,18 @@ class Pet:
             return
         if not self.slider:
             self.slider=u.CreateWindowExW(0x08080088,self.name,"Strata Chat Avatar Size",
-                0x80000000,0,0,368,56,self.hwnd,None,self.instance,None)
+                0x80000000,0,0,368,158,self.hwnd,None,self.instance,None)
             if not self.slider:
                 return
         x,y=self.position
-        r=self.bounds(x,y,self.size)
-        sx=max(r.left,min(x+self.size//2-184,r.right-368))
-        sy=y+self.size+6
-        if sy>r.bottom-56:
-            sy=max(r.top,y-62)
+        r=self.bounds(x,y,self.draw_size)
+        sx=max(r.left,min(x+self.draw_size//2-184,r.right-368))
+        sy=y+self.draw_size+6
+        if sy>r.bottom-158:
+            sy=max(r.top,y-164)
         self.anchor=(sx,sy)
         self.until=time.monotonic()+6
-        paint(P(self.slider),self.anchor,self.slider_pixels(),368,56)
+        paint(P(self.slider),self.anchor,self.slider_pixels(),368,158)
         u.ShowWindow(P(self.slider),4)
 
     def slide(self, hwnd, msg, wp, lp):
@@ -369,6 +443,14 @@ class Pet:
         x=c.c_short(lp & 65535).value
         y=c.c_short((lp >> 16) & 65535).value
         on_hide=277<=x<=357 and 9<=y<=46
+        if msg==0x201 and y>=89:
+            if 111<=y<=146:
+                mode="small" if 12<=x<=179 else "full" if 189<=x<=355 else None
+                if mode:
+                    self.style=self.menu_style=mode
+                    self.menu_changed.set()
+                    self.dismiss()
+            return 0
         if msg==0x201 and x>215:
             if on_hide:
                 self.hide_pressed=True
@@ -379,6 +461,7 @@ class Pet:
             u.ReleaseCapture()
             if on_hide:
                 self.dismissed.set()
+                self.menu_changed.set()
                 self.hide()
                 try:
                     self.owner.save(petDismissed=True)
@@ -386,13 +469,19 @@ class Pet:
                     pass
             return 0
         if msg==0x201:
+            self.drag_full=y>=49
             self.drag_size=True
             u.SetCapture(P(hwnd))
         if msg in (0x201,0x200,0x202) and self.drag_size:
             self.until=time.monotonic()+5
             final=msg==0x202
-            self.resize(72+round((x-24)*568/174),final)
-            paint(P(hwnd),self.anchor,self.slider_pixels(),368,56)
+            limit=640 if self.drag_full else 300
+            value=max(72,min(limit,72+round((x-24)*(limit-72)/174)))
+            if self.drag_full==self.full:
+                self.resize(value,final)
+            elif final:
+                self.owner.save(**{"fullPetSize" if self.drag_full else "petSize":value})
+            paint(P(hwnd),self.anchor,self.slider_pixels(None if final else value),368,158)
             if final:
                 self.drag_size=False
                 u.ReleaseCapture()
@@ -408,14 +497,20 @@ class Pet:
     def handle(self, hwnd, msg, wp, lp):
         if self.slider and hwnd==self.slider:
             return self.slide(hwnd,msg,wp,lp)
-        if msg == 0x84:  # HTCAPTION on the visible pixels gives native dragging.
+        if msg in (0x7e,0x1a,0x2e0):  # display, work area or DPI changed
+            self.reflow=True
+        if msg == 0x84:
             return 2
         if msg == 0xa4 and wp == 2 and self.last:  # WM_NCRBUTTONDOWN
             self.toggle()
             return 0
-        if msg == 0xa1 and wp == 2 and self.request[0] == "plush":
+        if msg == 0xa1 and wp == 2 and self.request[0] in SHEETS:
             if self.drag_size:
                 self.dismiss()
+            if not self.full:
+                self.dismiss()
+                self.owner.restore()
+                return 0
             self.dragged = False
             result = u.DefWindowProcW(hwnd, msg, wp, lp)
             if not self.dragged and self.last:
@@ -434,12 +529,16 @@ class Pet:
                 return 0
             r = w.RECT()
             if u.GetWindowRect(P(hwnd), c.byref(r)):
-                self.position = (r.left, r.top)
-                self.last = ("drag", -1, 0)  # visible, force a repaint even if the pose is unchanged
-                try:
-                    self.owner.save(petSize=self.size,petPos=list(self.position))
-                except OSError:
-                    pass
+                if self.full:
+                    area=self.bounds(r.left,r.top,self.draw_size)
+                    self.position,self.draw_size=self.layout(area,self.size,True,(r.left,r.top))
+                    try:
+                        self.owner.save(fullPetPos=list(self.position))
+                    except OSError:
+                        pass
+                else:
+                    self.position=self.placement()
+                self.last=("drag",-1,0)
             return 0
         if msg == 0x10:
             self.request = ("off", "", 0)
@@ -447,34 +546,57 @@ class Pet:
         return u.DefWindowProcW(hwnd, msg, wp, lp)
 
     def placement(self):
-        size=self.size
-        r = w.RECT()
-        u.SystemParametersInfoW(48, 0, c.byref(r), 0)
-        # Full-body companions stored a top-left corner but had no adjustable size.
-        # Leave those old coordinates intact until the user places this portrait.
-        saved = self.owner.prefs.get("petPos") if "petSize" in self.owner.prefs else None
-        if isinstance(saved, list) and len(saved) == 2 and all(type(x) is int for x in saved):
-            x, y = saved
-            return self.fit(x,y,size)
-        return max(r.left,(r.left+r.right-size)//2), r.top
+        saved=self.owner.prefs.get("fullPetPos") if self.full else None
+        if isinstance(saved,list) and len(saved)==2 and all(type(v) is int for v in saved):
+            # Anchor to the original monitor even when the sprite grows across a seam.
+            r=self.bounds(*saved,1)
+        else:
+            saved=None
+            r=w.RECT()
+            u.SystemParametersInfoW(48,0,c.byref(r),0)
+        pos,self.draw_size=self.layout(r,self.size,self.full,saved)
+        return pos
+
+    def track_header(self, hwnd):
+        # Send changes through the existing menu notification, not a new polling loop.
+        rect=None
+        if hwnd and not self.full and not u.IsIconic(P(hwnd)):
+            origin=w.POINT()
+            client=w.RECT()
+            if u.GetClientRect(P(hwnd),c.byref(client)) and client.right and u.ClientToScreen(P(hwnd),c.byref(origin)):
+                x,y=self.position
+                rect=(x-origin.x,y-origin.y,self.draw_size,client.right)
+        if rect!=self.header_rect:
+            self.header_rect=rect
+            self.menu_changed.set()
 
     def hide(self):
+        self.track_header(None)
         self.dismiss()
         if self.hwnd:
             u.ShowWindow(P(self.hwnd), 0)
         self.last = None
+        full_frame.cache_clear()
+        thinking_sprite.cache_clear()
         portrait.cache_clear()
         layer.cache_clear()
 
     def tick(self):
         if self.moving:
             return
-        if self.pending is not None:
-            self.resize(self.pending)
-            self.pending=None
+        skin, phase, expires = self.request
+        full=skin=="full"
+        if full!=self.full:
+            if self.drag_size:u.ReleaseCapture()
+            self.hide()
+            self.size=self.size_for(full)
+            self.full=full
+        for mode in list(self.pending):
+            value=self.pending.pop(mode)
+            if mode==full:self.resize(value)
+            else:self.owner.save(**{"fullPetSize" if mode else "petSize":value})
         if self.until and not self.drag_size and time.monotonic()>=self.until:
             self.dismiss()
-        skin, phase, expires = self.request
         now = time.monotonic()
         # Idle belongs to the main window. It needs no audio heartbeat, even
         # when Edge throttles a covered chat on a different monitor.
@@ -497,18 +619,31 @@ class Pet:
             if not self.last:
                 self.position = self.placement()
                 self.animation = Animation()
+            if self.reflow:
+                self.reflow=False
+                self.dismiss()
+                self.position=self.placement()
+                self.last=("layout",-1,0)
+            self.track_header(h)
             frame, dy = self.animation.current(skin, phase, now)
             _,top,*timing=self.options
-            size=self.size
+            size=self.draw_size
             if self.z!=top:
                 u.SetWindowPos(P(self.hwnd),P(-1 if top else -2),0,0,0,0,0x13)
                 self.z=top
             state=motion(phase,frame,now,*timing,now-self.animation.start,bool(self.animation.action and self.animation.action[0]=="hello"))
+            if full:
+                state=(full_pose(phase,now-self.animation.start,state[1],bool(self.animation.action)),)
+            renderer=full_frame if full else portrait
+            if not full and phase in ("waiting","preparing"):
+                elapsed=now-self.animation.start
+                state=(full_pose(phase,elapsed,0,False),int(elapsed*5)%3)
+                renderer=thinking_sprite
             if self.last and self.last[2:]==(size,state):
                 self.last=(skin,frame,size,state)
                 return
             x,y=self.position
-            paint(P(self.hwnd),(x,y),portrait(size,*state),size)
+            paint(P(self.hwnd),(x,y),renderer(size,*state),size)
             if not self.last:
                 u.ShowWindow(P(self.hwnd),4)
             self.last=(skin,frame,size,state)

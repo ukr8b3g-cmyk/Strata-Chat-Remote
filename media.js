@@ -37,17 +37,41 @@ function thumbnail(target,item,remove){
  if(item.url)img.src=item.url;
  else{img.dataset.digest=item.digest;historyImages.observe(img)}
 }
-$('viewer').onclose=()=>$('largePic').removeAttribute('src');
+{
+ const viewer=$('viewer'),pic=$('largePic');
+ let start=null;
+ // Dismiss on the completed click so the chat underneath never receives it.
+ viewer.addEventListener('pointerdown',e=>{
+  start=e.isPrimary&&e.button===0&&e.target!==pic&&!e.target.closest('[data-close]')?{x:e.clientX,y:e.clientY}:null;
+ });
+ viewer.addEventListener('pointercancel',()=>{start=null});
+ viewer.addEventListener('click',e=>{
+  const down=start;start=null;
+  if(!down||e.target===pic||e.target.closest('[data-close]'))return;
+  if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>6)return;
+  viewer.close();
+ });
+ viewer.onclose=()=>{
+  start=null;
+  if(!viewer.open)pic.removeAttribute('src');
+ };
+}
 function previewDraft(){
  const area=$('pictures'),pics=draftImages();
  for(const img of area.querySelectorAll('img'))historyImages.unobserve(img);
  area.replaceChildren();area.hidden=!pics.length;
+ if(pics.length&&artUI.enabled)artUI.mode(false);
+ artUI.attachmentMode(pics.length>0);
+ window.voiceTalk?.attachmentsChanged?.();
+ updateVisionHelp();
  if(!pics.length)return;
  const gallery=node('div','gallery');area.append(gallery);
  for(const item of pics)thumbnail(gallery,item,()=>{
-  const n=pics.indexOf(item);if(n>=0)pics.splice(n,1);previewDraft();
+  const n=pics.indexOf(item);if(n>=0)pics.splice(n,1);
+  if(!pics.length)visionNeeded=false;
+  previewDraft();
  });
- area.append(node('small','','画像の読み取りには画像対応のモデルが必要です。'));
+ area.append(node('small','',$('talkEntry').hidden?'質問を入力するか、空欄で「画像を解析」を押してください。':'次の発話と一緒に送ります。今すぐ説明を聞くには「画像を解析」を押してください。'));
 }
 async function pictureFile(file){
  const bitmap=await createImageBitmap(file).catch(()=>{throw Error('この画像は読み込めません。PNGやJPEGをお試しください。')});
@@ -196,8 +220,10 @@ async function extract(kind,blob,signal,turn=null){
  return result.text;
 }
 async function filesIn(files){
- if(mediaBusy||job||!files.length)return;
+ if(!files.length)return;
+ if(mediaBusy||job||switching||changingServer)return notice('処理中です。完了したらもう一度ドロップしてください。');
  notice();lockInput(true,'読み込み中…');
+ const before=draftImages().length;
  const errors=[];
  try{
   for(const f of files){
@@ -213,28 +239,36 @@ async function filesIn(files){
     input($('prompt').value+'\n【'+f.name+'】\n'+text+'\n');
    }catch(e){errors.push(f.name+'：'+message(e))}
   }
+  if(draftImages().length>before)await recheckPictureInput();
  }finally{
-  lockInput(false);notice(errors.join('　'));$('prompt').focus();
+  lockInput(false);notice(errors.join('　'));$($('talkEntry').hidden?'prompt':'talkText').focus();
  }
 }
 $('attach').onclick=()=>$('file').click();
 $('file').onchange=()=>{const files=[...$('file').files];$('file').value='';filesIn(files)};
 document.addEventListener('paste',e=>{
- if(document.querySelector('dialog[open]')||e.target.closest('input'))return;
+ if(document.querySelector('dialog[open]')||(e.target.closest('input')&&e.target!==$('talkText')))return;
  const files=[...e.clipboardData.files];
  if(files.length){e.preventDefault();filesIn(files)}
 });
 window.ondragover=e=>{
- if(e.dataTransfer.types.includes('Files')){
+ if(e.dataTransfer.types.includes('Files')||e.dataTransfer.types.includes('text/uri-list')){
   e.preventDefault();$('compose').classList.add('dragging');
  }
 };
 window.ondragleave=e=>{if(!e.relatedTarget)$('compose').classList.remove('dragging')};
 window.ondrop=e=>{
  $('compose').classList.remove('dragging');
- if(e.dataTransfer.files.length){
-  e.preventDefault();if(!document.querySelector('dialog[open]'))filesIn([...e.dataTransfer.files]);
+ const dt=e.dataTransfer,files=[...dt.files];
+ if(!files.length)for(const item of dt.items||[]){
+  const file=item.kind==='file'&&item.getAsFile();
+  if(file)files.push(file);
  }
+ if(!files.length&&!dt.types.includes('text/uri-list')&&!dt.types.includes('Files'))return;
+ e.preventDefault();
+ if(document.querySelector('dialog[open]'))return;
+ if(!files.length)return notice('画像ファイルが届きませんでした。画像をコピーして入力欄に貼り付けるか、保存したファイルをドロップしてください。');
+ filesIn(files);
 };
 function drawWave(rec,analyser,samples){
  const canvas=$('level'),ctx=canvas.getContext('2d');
@@ -311,7 +345,7 @@ $('mic').onclick=async()=>{
   const samples=new Float32Array(analyser.fftSize);
   const begin=performance.now();
   rec.recorder.start(500);
-  $('elapsed').textContent='0:00';$('recordState').textContent='録音中';
+  $('elapsed').textContent='0:00';$('recordState').textContent='音声入力・録音中';
   $('recordState').classList.remove('pending');
   for(const id of ['accept','level','elapsed'])$(id).hidden=false;
   drawWave(rec,analyser,samples);

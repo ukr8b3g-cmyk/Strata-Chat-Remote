@@ -1,8 +1,8 @@
-"""Strata Chat's private Windows CPU worker. No network, Torch or GPU runtime."""
+"""Strata Chat's private CPU worker. No network, Torch or GPU runtime."""
 import base64
-import io
 import hashlib
 import os
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -10,14 +10,31 @@ import sys
 import tempfile
 import wave
 
-BIN, MODEL, DECODER = sys.argv[1:4]
+DECODER = sys.argv[1] if len(sys.argv)>1 else "w768-48k"
 if DECODER not in ("w384-48k", "w768-48k"):
     raise ValueError("Invalid decoder")
-ARGS = [BIN, "worker", MODEL, "--precision", "int8", "--codec-decoder", DECODER]
+NATIVE = True
+BIN, MODEL = map(Path, sys.argv[2:4])
+FLAGS = subprocess.CREATE_NO_WINDOW if NATIVE else 0
+LINKED = NATIVE and BIN.name in ("irodori-linked.exe", "irodori-speech.exe")
 
-threads = os.environ.get("IRODORI_THREADS", "")
-if threads.isdigit() and 1 <= int(threads) <= 64:
-    ARGS.extend(("--threads", threads))
+
+def thread_options():
+    if not NATIVE:
+        return ["--threads", "6"]
+    # Measured only for this CPU / full topology. On all other hosts use the engine's default.
+    if LINKED and os.cpu_count() == 24 and os.getenv("STRATA_LINK_THREADS") != "auto":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                if winreg.QueryValueEx(key, "ProcessorNameString")[0].strip() == "AMD Ryzen 9 3900X 12-Core Processor":
+                    return ["--threads", "18"]
+        except OSError:
+            pass
+    return []
+
+
+ARGS = [BIN, "worker", MODEL, *thread_options(), "--precision", "int8", "--codec-decoder", DECODER]
 
 
 def wav(pcm):
@@ -30,7 +47,6 @@ def wav(pcm):
 
 class Speaker:
     def __init__(self):
-        self.embeddings = {}
         self.proc = self.key = None
         self.user_ref = self.user_clip = None
 
@@ -49,17 +65,45 @@ class Speaker:
     def start(self, *extra):
         self.close()
         self.proc = subprocess.Popen([*ARGS, *extra], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     encoding="utf-8", bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
+                                     encoding="utf-8", bufsize=1, creationflags=FLAGS)
         ready = json.loads(self.proc.stdout.readline())
+        self.can_continue = any(x.get("name") == "original_text" for x in ready.get("model", {}).get("options", []))
         if ready.get("type") != "ready" or ready["model"]["sample_rate"] != 48000:
             raise RuntimeError(str(ready.get("error", "unexpected audio format")))
 
-    def render(self, text, seed, style, caption=None):
+    def prime(self, audio):
+        if not self.proc or not self.can_continue or self.proc.poll() is not None:
+            return None
+        with wave.open(io.BytesIO(base64.b64decode(audio, validate=True)), 'rb') as source:
+            if source.getparams()[:3] != (1, 2, 48000) or source.getnframes() > 576000:
+                return None
+            pcm = source.readframes(source.getnframes())
+        packet = dict(type="prime", id="prime", pcm=base64.b64encode(pcm).decode("ascii"))
+        print(json.dumps(packet), file=self.proc.stdin, flush=True)
+        answer = json.loads(self.proc.stdout.readline())
+        if answer.get("type") == "primed" and answer.get("id") == "prime":
+            return answer.get("history")
+        return None
+
+    def render(self, text, seed, style, caption=None, prefix=None, history=None):
         job = dict(type="synthesize", id="1", voice=self.voice_id if self.key else "none", text=text, seed=seed)
         if caption:
             job["voice_caption"] = caption
         if style:
             job["instructions"] = style
+        if prefix and history:
+            job.update(original_text=prefix[0], history=history)
+        elif prefix:
+            # Only the worker's own, complete mono PCM and its matching transcript.
+            previous, audio = prefix
+            raw = base64.b64decode(audio, validate=True)
+            with wave.open(io.BytesIO(raw), 'rb') as source:
+                job.update(original_text=previous, sample_rate=source.getframerate())
+                seq = 0
+                while chunk := source.readframes(24000):
+                    packet = dict(type="chunk", id=job["id"], seq=seq, pcm=base64.b64encode(chunk).decode("ascii"))
+                    print(json.dumps(packet), file=self.proc.stdin)
+                    seq += 1
         print(json.dumps(job, ensure_ascii=False), file=self.proc.stdin, flush=True)
         pcm = bytearray()
         for line in self.proc.stdout:
@@ -83,16 +127,16 @@ class Speaker:
         if getattr(self, "bank", None) is None:
             self.bank = {}
             try:
-                manifest = json.loads((Path(BIN).parent / "voices.json").read_text("utf8"))
+                manifest = json.loads((BIN.parent / "voices.json").read_text("utf8"))
                 for name, hashes in manifest.items():
-                    wav = Path(BIN).parent.parent / "voices" / (name + ".wav")
-                    ref = Path(BIN).parent / (name + ".voice.gguf")
+                    wav = BIN.parent.parent / "voices" / (name + ".wav")
+                    ref = BIN.parent / (name + ".voice.gguf")
                     if wav.is_file() and ref.is_file() and hashes == [
                             hashlib.sha256(p.read_bytes()).hexdigest() for p in (wav, ref)]:
                         self.bank[name] = ref
             except (OSError, ValueError):
                 self.bank = {}
-        if speaker not in self.bank:
+        if not self.bank or (speaker is not None and speaker not in self.bank):
             return False
         if self.key != "builtin-bank" or not self.proc or self.proc.poll() is not None:
             refs = []
@@ -100,25 +144,10 @@ class Speaker:
                 refs.extend(("--add-voice", name + "=" + str(ref)))
             self.start(*refs)
             self.key = "builtin-bank"
-        self.voice_id = speaker
+        # The native worker also supports text-only conditioning with registered
+        # voices. Never carry a fixed speaker over to a direct request.
+        self.voice_id = speaker or "none"
         return True
-
-    def encode(self, sample, voice):
-        # Reuse only bundled presets. Personal references and temporary WAVs are excluded.
-        key = None
-        if sample.parent == Path(__file__).resolve().parent / "voices" and os.getenv("IRODORI_CACHE") != "0":
-            model = Path(MODEL).stat()
-            key = (model.st_size, model.st_mtime_ns, hashlib.sha256(sample.read_bytes()).digest())
-            if key in self.embeddings:
-                voice.write_bytes(self.embeddings[key])
-                return
-        subprocess.run([BIN, "voice", sample, voice, "--model", MODEL],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       creationflags=subprocess.CREATE_NO_WINDOW, timeout=60, check=True)
-        if key is not None:
-            if len(self.embeddings) >= 16:
-                self.embeddings.pop(next(iter(self.embeddings)))
-            self.embeddings[key] = voice.read_bytes()
 
     def prepare(self, job):
         seed = job["seed"]
@@ -135,8 +164,14 @@ class Speaker:
         else:
             self.user_ref = self.user_clip = None
         self.voice_id = "ref"
-        if speaker and os.getenv("STRATA_PRESET_BANK") != "0" and self.preset_bank(speaker):
-            return
+        # Reuse an already running bank, but don't cold-load every preset for
+        # someone who only uses text conditioning.
+        direct = (not speaker and job.get("direct") and LINKED
+                  and self.key == "builtin-bank" and self.proc and self.proc.poll() is None
+                  and os.getenv("STRATA_SHARED_BANK") != "0")
+        if NATIVE and (speaker or direct) and os.getenv("STRATA_PRESET_BANK") != "0":
+            if self.preset_bank(speaker):
+                return
         cast = tuple(job.get("cast_speakers", ()))
         if speaker and speaker in cast and len(cast) > 1 and cast != getattr(self, "unsupported", None):
             if self.key != cast or not self.proc or self.proc.poll() is not None:
@@ -147,7 +182,8 @@ class Speaker:
                         for name in cast:
                             sample = Path(__file__).resolve().parent / "voices" / (name + ".wav")
                             voice = Path(folder) / (name + ".voice.gguf")
-                            self.encode(sample, voice)
+                            subprocess.run([BIN, "voice", sample, voice, "--model", MODEL],
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60, check=True, creationflags=FLAGS)
                             refs.extend(("--add-voice", name + "=" + str(voice)))
                         self.start(*refs)
                         self.key = cast
@@ -176,14 +212,40 @@ class Speaker:
                         self.close()
                         sample = Path(folder) / "sample.wav"
                         sample.write_bytes(audio)
-                    self.encode(sample, voice)
+                    subprocess.run([BIN, "voice", sample, voice, "--model", MODEL],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60, check=True, creationflags=FLAGS)
                     self.start("--add-voice", "ref=" + str(voice))
                 self.key = key
 
     def speak(self, job):
         self.prepare(job)
-        return self.render(job["text"], job["seed"], job.get("style_caption"),
-                           job.get("voice_caption") if job.get("direct") else None)
+        args = (job["text"], job["seed"], job.get("style_caption"),
+                job.get("voice_caption") if job.get("direct") else None)
+        prefix = job.get("preceding_audio") if self.can_continue else None
+        history = job.get("encoded_history") if prefix else None
+        try:
+            if history:
+                try:
+                    data = self.render(*args, prefix=prefix, history=history)
+                except RuntimeError:
+                    if self.proc.poll() is not None:
+                        raise
+                    history = None
+                    data = self.render(*args, prefix=prefix)
+            else:
+                data = self.render(*args, prefix=prefix)
+        except RuntimeError:
+            if not prefix or self.proc.poll() is not None:
+                raise
+            # Prefix length and the current utterance share the model's token budget.
+            # A rejected pair has emitted no audio to the client. Retry this part alone.
+            data = self.render(*args)
+            self.timing["prefix_fallback"] = True
+            prefix = None
+        self.timing["primed"] = bool(prefix and history)
+        self.timing["continued"] = bool(prefix)
+        self.timing["prefix_supported"] = self.can_continue
+        return data
 
 
 if __name__ == "__main__":
@@ -192,7 +254,9 @@ if __name__ == "__main__":
         for line in sys.stdin:
             try:
                 job = json.loads(line)
-                if job.get("prepare"):
+                if job.get("prime"):
+                    response = {"ok": True, "history": speaker.prime(job["prime"])}
+                elif job.get("prepare"):
                     speaker.prepare(job)
                     response = {"ok": True}
                 else:
@@ -201,7 +265,9 @@ if __name__ == "__main__":
                 speaker.close()
                 response = {"error": str(exc)}
             if response.get("ok"):
-                response["engine"] = "cpu_fast" if DECODER == "w384-48k" else "cpu_balance"
+                response["engine"] = "cpu_" + ("fast" if DECODER == "w384-48k" else "balance")
             print(json.dumps(response), flush=True)
+            # Avoid keeping transcripts or audio buffers while waiting for the next request.
+            line = job = response = None
     finally:
         speaker.close()

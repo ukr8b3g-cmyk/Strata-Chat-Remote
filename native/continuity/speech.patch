@@ -1,0 +1,131 @@
+--- a/src/dit.h
++++ b/src/dit.h
+@@ -2,6 +2,7 @@
+ 
+ #include <functional>
+ #include <map>
++#include <memory>
+ #include <optional>
+ #include <string>
+ #include <utility>
+@@ -73,6 +74,12 @@
+         struct Block {
+             std::vector<float> k[Sections], v[Sections];  // [tokens, dim] each
+         };
++        struct Fixed {
++            std::vector<float> input;
++            int64_t count;
++            std::vector<std::vector<float>> k, v;
++        };
++        std::shared_ptr<const Fixed> fixed[Sections];
+         int64_t tokens[Sections] = {};
+         int64_t target_start = 0;
+         std::vector<Block> blocks;
+@@ -112,6 +119,8 @@
+     // A continuation's projections of the prefix, loaded by the first: a Linears of the Dit's own, since linears_ is
+     // shared with the Dits of the syntheses beside it (--parallel), which read it while this one would add to it.
+     std::optional<Linears> prefix_;
++    // One immutable entry per voice condition per worker. No text or PCM.
++    std::shared_ptr<const Prepared::Fixed> fixed_[Prepared::Sections];
+     int64_t rope_frames_ = 0, rope_start_ = 0;
+     std::vector<float> rope_;  // cached interleaved [cos, sin] pairs for frames [rope_start_, rope_start_ + rope_frames_), head_dim
+     // Step work buffers kept between steps and sentences to avoid faulting ~15 MB of pages per step.
+--- a/src/dit.cpp
++++ b/src/dit.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstring>
+ #include <stdexcept>
+ 
+ #include "linear.h"
+@@ -184,13 +185,46 @@
+         }
+     }
+     const int64_t head_dim = dim_ / heads_;
++    // Voice and direction are independent of the text, position and timestep.
++    // Reuse only byte-identical states (including signed zero). Publish after
++    // all layers succeed. A prepared sentence keeps its own immutable handles.
++    std::shared_ptr<Prepared::Fixed> build[Prepared::Sections];
++    for (int s : {Prepared::Speaker, Prepared::Caption, Prepared::Style}) {
++        const auto & input = *rows[s];
++        auto & prior = fixed_[s];
++        if (!tokens[s] || input.empty() || tokens[s] > 128) {
++            prior.reset();
++            continue;
++        }
++        if (prior && prior->count == tokens[s] && prior->input.size() == input.size() &&
++            std::memcmp(prior->input.data(), input.data(), input.size() * sizeof(float)) == 0) {
++            p.fixed[s] = prior;
++            continue;
++        }
++        prior.reset();
++        auto & f = build[s];
++        f = std::make_shared<Prepared::Fixed>();
++        f->input = input;
++        f->count = tokens[s];
++        f->k.resize(layers_);
++        f->v.resize(layers_);
++    }
++    // Prefix angles repeat across all heads and layers of one request.
++    std::vector<float> rotations(size_t(c.prefix_tokens * head_dim));
++    for (int64_t t = 0; t < c.prefix_tokens; ++t) {
++        for (int64_t j = 0; j < head_dim / 2; ++j) {
++            const float a = rope_angle(theta_, j, head_dim, t * c.prefix_patch);
++            rotations[t * head_dim + 2 * j] = std::cos(a);
++            rotations[t * head_dim + 2 * j + 1] = std::sin(a);
++        }
++    }
+     for (int64_t i = 0; i < layers_; i++) {
+         const std::string b = "dit.blk." + std::to_string(i) + ".";
+         const float * k_norm = linears_.norm(b + "k_norm").data();
+         Prepared::Block block;
+         for (int s = 0; s < Prepared::Sections; s++) {
+             const int64_t n = tokens[s];
+-            if (n == 0) continue;
++            if (n == 0 || p.fixed[s]) continue;
+             const std::string name = kSectionWeights[s];
+             (s == Prepared::Prefix ? *prefix_ : linears_).apply_group(*rows[s], n, {{b + "attn_k_" + name, &block.k[s]}, {b + "attn_v_" + name, &block.v[s]}});
+             std::vector<float> & ks = block.k[s];
+@@ -198,13 +232,17 @@
+             for (int64_t r = 0; r < n * heads_; r++) {
+                 for (int64_t d = 0; d < head_dim; d++) ks[(size_t) (r * head_dim + d)] *= k_norm[(r % heads_) * head_dim + d];
+             }
++            if (build[s]) {
++                build[s]->k[i] = std::move(block.k[s]);
++                build[s]->v[i] = std::move(block.v[s]);
++            }
+             if (s != Prepared::Prefix) continue;
+             for (int64_t t = 0; t < n; t++) {
+                 for (int64_t h = 0; h < heads_ / 2; h++) {
+                     float * v = &ks[(size_t) ((t * heads_ + h) * head_dim)];
+                     for (int64_t j = 0; j < head_dim / 2; j++) {
+-                        const float angle = rope_angle(theta_, j, head_dim, t * c.prefix_patch);
+-                        const float cs = std::cos(angle), sn = std::sin(angle), x0 = v[2 * j], x1 = v[2 * j + 1];
++                        const float * angle = rotations.data() + t * head_dim + 2 * j;
++                        const float cs = angle[0], sn = angle[1], x0 = v[2 * j], x1 = v[2 * j + 1];
+                         v[2 * j] = x0 * cs - x1 * sn;
+                         v[2 * j + 1] = x0 * sn + x1 * cs;
+                     }
+@@ -213,6 +251,8 @@
+         }
+         p.blocks.push_back(std::move(block));
+     }
++    for (int s = 0; s < Prepared::Sections; ++s)
++        if (build[s]) p.fixed[s] = fixed_[s] = std::move(build[s]);
+     return p;
+ }
+ 
+@@ -284,7 +324,10 @@
+             for (int section : sections[(size_t) br]) {
+                 const int64_t len = p.tokens[section];
+                 const float sf = scaling && (section == Prepared::Speaker || section == Prepared::SpeakerNoise) ? scale.factor : 1.0f;
+-                segs[n_segs++] = {pb.k[section].data(), pb.v[section].data(), len, sf};
++                const auto & fixed = p.fixed[section];
++                const auto & keys = fixed ? fixed->k[i] : pb.k[section];
++                const auto & values = fixed ? fixed->v[i] : pb.v[section];
++                segs[n_segs++] = {keys.data(), values.data(), len, sf};
+                 tokens += len;
+             }
+             count_macs(2.0 * s * tokens * dim_);

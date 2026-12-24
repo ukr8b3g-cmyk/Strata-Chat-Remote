@@ -1,4 +1,4 @@
-import tempfile, json, secrets, sys, threading, subprocess
+import tempfile, json, os, secrets, sys, threading, subprocess
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -7,6 +7,7 @@ import switch_client as client
 client.PORT=49378
 received=[]
 profile={}
+jobs=[]
 instances=[dict(id='a',model='compact',status='ready',resourceProfile='work',context=131072,parallel=1,vision=True)]
 compact=dict(model='compact',ready=True,resourceProfile='performance',visionDevice='gpu',context=131072)
 catalog=dict(families=[dict(sizes=[dict(id='compact',qwen4=dict(dflash2_ready=True)),dict(id='other',qwen4=dict(dflash2_ready=False))])])
@@ -17,7 +18,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200);self.end_headers()
         self.wfile.write(json.dumps(dict(installed=dict(models=[
             compact,dict(model='other',ready=True,**profile),
-            dict(model='pending',ready=False)]),catalog=catalog,jobs=[],instances=instances)).encode())
+            dict(model='pending',ready=False)]),catalog=catalog,jobs=jobs,instances=instances)).encode())
     def do_POST(self):
         if self.path=='/api/native/instances/c/unload':
             received.append('unload-c')
@@ -30,7 +31,7 @@ with HTTPServer(('127.0.0.1',49379),Handler) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     import network
     with tempfile.TemporaryDirectory() as temp:
-        pairproc=subprocess.Popen([str(Path(__file__).with_name("PairTest.exe"))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        pairproc=subprocess.Popen([os.environ.get("STRATA_TEST_PAIR") or str(Path(__file__).with_name("PairTest.exe"))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         try:
 
             pairproc.stdin.write(str(Path(temp)/"test.dat")+"\n");pairproc.stdin.flush()
@@ -53,7 +54,7 @@ with HTTPServer(('127.0.0.1',49379),Handler) as server:
             print("PASS discovery, single-use code, derived session")
         finally:pairproc.terminate();pairproc.wait()
     key=secrets.token_hex(16)
-    proc=subprocess.Popen([str(Path(__file__).with_name('SwitchTest.exe'))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    proc=subprocess.Popen([os.environ.get('STRATA_TEST_SWITCH') or str(Path(__file__).with_name('SwitchTest.exe'))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     try:
         proc.stdin.write(key+'\n');proc.stdin.flush()
         assert proc.stdout.readline().strip()=='ready'
@@ -61,6 +62,17 @@ with HTTPServer(('127.0.0.1',49379),Handler) as server:
         report=call('list')
         assert report['models']==['compact','other'] and report['live']==['compact'] and not report['busy']
         assert report['reference']['compact']==dict(profile='work',vision='gpu',context=131072,parallel=1)
+        for ended in ('stopped','error','failed','exited'):
+            instances.append(dict(id='ended',model='other',status=ended,phase='reading'))
+            status=call('list')
+            assert not status['busy'] and status['live']==['compact']
+            instances.pop()
+        instances[0]['phase']='reading'
+        assert call('list')['busy'] and call('list')['reading']
+        try:call('load:other')
+        except ValueError:pass
+        else:raise AssertionError('switch during reading')
+        instances[0]['phase']='idle'
         for cmd,k in [('list',secrets.token_hex(16)),('load:pending',key),('load:unknown',key),('delete',key)]:
             try:call(cmd,k)
             except ValueError:pass
@@ -119,6 +131,40 @@ with HTTPServer(('127.0.0.1',49379),Handler) as server:
         else:raise AssertionError('multiple')
         instances.pop()
         assert call('unload:c')['accepted'] and received==['unload-c']
+        catalog['families'][0]['sizes'][1]=dict(id='other',images=True,images_reader='cpu')
+        report=call('list')
+        assert report['images']['other']['reader']=='cpu' and 'other' not in report['drafting']
+        assert call('load:@image/on/other')['accepted']
+        assert received.pop()['args']['vision']=='yes'
+        name='qwen4-35b-a3b-ad-uncensored-iq3_s'
+        compact.update(model=name,visionPrepared=False,visionEnabled=False,lingMtp='dflash2',kv='int8',context=65536)
+        family=catalog['families'][0];family['family']='qwen4-35b-a3b'
+        size=family['sizes'][0];size.update(id=name,model='AD-Uncensored-IQ3_S',images=True)
+        instances[:]=[dict(id='d',model=name,status='ready',vision=False,context=65536,resourceProfile='work',parallel=1)]
+        r=call('list')
+        assert r['visionSetup']==1 and r['images'][name]['prepare'] and not r['images'][name]['prepared']
+        received.clear()
+        def deny():
+            try:call('load:@image/prepare/'+name)
+            except ValueError:return
+            raise AssertionError('unexpected setup')
+        for attr in ('visionPrepared','custom'):
+            compact[attr]=True;deny();compact[attr]=False
+        size['images']=False;deny();size['images']=True
+        instances[0]['model']='other';deny();instances[0]['model']=name
+        assert not received
+        assert call('load:@image/prepare/'+name)['operationId']=='test'
+        assert received.pop()==dict(kind='install',args=dict(family='qwen4-35b-a3b',model=size['model'],context=65536,
+            contextChosen=True,vision='yes',loadVision='yes',loadAfter=True,resourceProfile='work',drafting='dflash2',multiple=False,kv='int8'))
+        jobs[:]=[dict(id='test',state='running')];deny()
+        assert call('list')['busy']
+        jobs[0]['state']='error'
+        assert call('list')['operation']=='failed'
+        jobs[0]['state']='done';instances[0]['vision']=True;compact.update(visionPrepared=True,visionEnabled=True)
+        r=call('list')
+        assert r['operation']=='done' and r['actual'][name]['vision']=='gpu' and not r['images'][name]['prepare']
+        assert call('load:@image/off/'+name)['accepted'] and received.pop()['kind']=='load'
+        print('PASS image setup, preserving settings, unsupported, stale state, busy, failure, prepared')
         print('PASS unload, stale instance, multiple and pairing, list, exclusions, switch, invalid commands')
     finally:
         proc.terminate();proc.wait();server.shutdown()

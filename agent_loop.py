@@ -131,12 +131,14 @@ def previous_intent(messages):
         return '挨拶'
     return '質問への回答' if text else ''
 
+_GENERIC_TERMS=web.keywords('公式 公式サイト 最新 最新版 仕様 価格 情報 確認 について 教えて 調査 比較 新版 検索 料金 方法 詳しく 調べて')
+
 def relevant(subject,query,title,text):
     normalized=unicodedata.normalize('NFKC',title+' '+text).casefold()
     if subject:
         return unicodedata.normalize('NFKC',subject).casefold() in normalized
     # Generic terms alone (e.g. 公式, 仕様) must not validate another product.
-    terms=web.keywords(query)-web.keywords('公式 公式サイト 最新 最新版 仕様 価格 情報 確認 について 教えて 調査 比較 新版 検索 料金 方法 詳しく 調べて')
+    terms=web.keywords(query)-_GENERIC_TERMS
     if not terms:
         return False
     words=web.keywords(normalized)
@@ -233,10 +235,12 @@ def excerpt(text, target, limit):
         return text
     words = web.keywords(target)
     pieces = [text[i:i+240] for i in range(0,len(text),240)]
+    dates=re.search('年月日|開業|いつ',target)
+    height='高さ' in target
     def score(i):
         part=unicodedata.normalize('NFKC',pieces[i])
-        length='高さ' in target and re.search(r'\d\s*(?:[km]?m\b|メートル|センチ)',part,re.I)
-        date=re.search('年月日|開業|いつ',target) and re.search(r'\d{2,4}年.{0,12}\d+月\d+日',part)
+        length=height and re.search(r'\d\s*(?:[km]?m\b|メートル|センチ)',part,re.I)
+        date=dates and re.search(r'\d{2,4}年.{0,12}\d+月\d+日',part)
         return (len(words & web.keywords(part))*3 + bool(re.search(r'\d|条件|改訂|仕様',part))
                 + (i==0)*2 + 8*bool(length) + 8*bool(date))
     ids = sorted(range(len(pieces)), key=score, reverse=True)[:max(1,limit//240)]

@@ -1,0 +1,8 @@
+{
+ "manifest_version":3,"name":"Strata Chat にページを共有","version":"1.0.0",
+ "key":"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA13M9vj5WwCRovZCpN7ZG0gKg2KQuhML8L+JCt8gosDCCoTTuqLAb4c6N7Jd2roldgW5iEylnHC6qiI0v8/FMkyGldh7RVzXmErw3LkdZcfIsNbA6F3RolcbwmW7dLNM51ACKTp0N7Hj6TNyQ6jVHM7TtkQy/YmXP7xlBWfz6CkFhcSSdV1l+u52v0tllOK4RGpCOrJHvotiB28KYE1Q889cnxXd/N6sWqW2msH/WYZWIAmlEtuQXwvQHcX6wJHW031h0TNNvp0M7FuQpS8e0qmK2GABbKEGN2AtIP5pEHehKjz2+cLcAV2+zHjYlonvG8Y7hEY2p221vP3xkg/G7tQIDAQAB",
+ "permissions":["activeTab","scripting","nativeMessaging"],
+ "background":{"service_worker":"worker.js"},
+ "action":{"default_title":"選択範囲または本文を共有・もう一度押して停止"},
+ "commands":{"_execute_action":{"suggested_key":{"default":"Alt+Shift+S"}}}
+}

@@ -77,12 +77,13 @@ const namedVoices={
  miu:['ミュー','穏やかで少しお茶目'],
  yui:['ユイ','透明感があり、少しお茶目'],
  little:['ヒナ','明るく元気','nya'],maid:['ミレイ','清楚で丁寧'],
- nanoda:['スズ','無邪気でかわいい'],kind:['カエデ','優しく穏やか'],
- osaka:['アカリ','大阪弁'],hakata:['コハル','博多弁'],ai:['レイ','知的で明瞭'],
+ nanoda:['スズ','無邪気でかわいい'],
+ osaka:['アカリ','大阪弁'],hakata:['コハル','博多弁'],
  butler:['レン','爽やかな男性'],gent:['シュウ','渋い低音'],
  rin:['リン','元気なアル口調','aru'],emma:['エマ','英語なまり'],kei:['ケイ','英語なまり'],
  nobunaga:['ノブナガ','戦国武将','dearu']
 };
+const retiredVoices=new Set(['kind','ai']);
 const featuredVoices=new Set(Object.keys(namedVoices));
 const characters=new Map();
 for(const [group,lines] of Object.entries(voiceGroups)){

@@ -306,17 +306,22 @@ class YahooResults(HTMLParser):
             self.items[-1][self.field] += data
 
 
+_COMMON_WORDS=frozenset(("最新", "教えて", "ください", "について", "とは", "についての", "でしょうか", "検索", "情報", "現在", "ですか"))
+
 def keywords(value):
     text = unicodedata.normalize("NFKC", value).casefold()
     tokens = re.findall(r"[a-z0-9]+|[一-龥々ァ-ヺー]+|[ぁ-ゖ]{3,}", text)
     chunks = set()
     for word in tokens:
-        if word in ("最新", "教えて", "ください", "について", "とは", "についての", "でしょうか", "検索", "情報", "現在", "ですか"):
+        if word in _COMMON_WORDS:
             continue
-        if len(word) >= 2 and not word.isascii():
-            chunks.update(word[i:i+2] for i in range(len(word)-1))
-        elif len(word) > 1:
+        if len(word)<2:
+            continue
+        if len(word)==2 or word.isascii():
             chunks.add(word)
+        else:
+            for i in range(len(word)-1):
+                chunks.add(word[i:i+2])
     return chunks
 
 

@@ -16,7 +16,7 @@ compact='qwen4-35b-a3b-compact'
 gsq='qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated'
 loaded=compact
 draft='auto'
-picture='gpu'
+picture='no' if os.environ.get('TEST_VISION') else 'gpu'
 
 def switch_request(host,key,command):
     global loaded,draft,picture
@@ -27,7 +27,18 @@ def switch_request(host,key,command):
             details=dict(profile='work',context=131072,vision=picture,parallel=1)
             result.update(actual={compact:details},reference={compact:dict(details,context=65536)})
             result.update(images={compact:dict(enabled=picture!='no')},drafting={compact:dict(current=draft,choices={m:'@q4/'+m+'/'+compact for m in ('auto','on','dflash2','off')})})
+        if os.environ.get("TEST_VISION"):
+            result['visionSetup']=1
+            result['images'][compact].update(prepared=picture!='no',prepare=picture=='no')
         return result
+    if command=='load:@image/prepare/'+compact:
+        assert picture=='no'
+        picture='gpu'
+        return dict(accepted=True)
+    if command=='load:@image/on/'+compact:
+        assert not os.environ.get("TEST_VISION")
+        picture='gpu'
+        return dict(accepted=True)
     if command=='load:@image/off/'+compact:
         picture='no'
         return dict(accepted=True)
@@ -45,6 +56,25 @@ def mock_register(host,code,remember):
 app.switch_client.register=mock_register
 app.switch_client.preview=lambda host:"1"*12
 
+if os.environ.get("TEST_LOCAL_STRATA"):
+    def native(port,path="",body=None):
+        global loaded
+        assert port == model.server_port
+        if path == "/instances/local-id/unload":
+            assert loaded==compact and body=={}
+            loaded=None
+            return {}
+        if path == "/operations":
+            assert body["kind"]=="load" and body["args"]["model"]==compact
+            loaded=compact
+            return {"id":"job","state":"running"}
+        assert path==""
+        return dict(installed=dict(models=[dict(model=compact,ready=True,visionEnabled=True)]),
+                    catalog=dict(families=[dict(images=True,sizes=[dict(id=compact)])]),
+                    instances=[dict(model=compact,id="local-id",vision=True,status="ready",phase="idle")] if loaded else [],
+                    jobs=[dict(id="job",state="done",kind="load")])
+    app.local_strata.request=native
+
 class Fake(app.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def valid(self):
@@ -56,11 +86,18 @@ class Fake(app.BaseHTTPRequestHandler):
         return True
     def do_GET(self):
         rows=[{"id":"offline","status":"unloaded"},{"id":loaded,"context_length":131072 if loaded==compact else 65536,"status":{"value":"loaded"}}]
+        if os.environ.get("TEST_VISION"):
+            rows[1]['architecture']={'input_modalities':['text'] if picture=='no' else ['text','image']}
         if loaded==gsq: rows.append({"id":"other-family-12b","status":"ready"})
         if self.valid(): self.wfile.write(json.dumps({"data":rows}).encode())
     def do_POST(self):
         global loaded
         args=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if os.environ.get('TEST_GUIDE_SONG') and args.get('response_format',{}).get('json_schema',{}).get('name')=='song':
+            if not self.valid():return
+            score=dict(title='朝の光',lyrics=['あさのひかり','かぜにゆれて','そらへうたう'],chords=['C','G','C'],melody=['123453','345432','543211'])
+            self.wfile.write(json.dumps(dict(model=loaded,choices=[dict(message=dict(content=json.dumps(score,ensure_ascii=False)))])).encode())
+            return
         if os.environ.get("TEST_LOOP_CPU"):
             if not self.valid():return
             try:
@@ -120,7 +157,7 @@ class Fake(app.BaseHTTPRequestHandler):
             assert len(args["messages"])==2 and args["messages"][0]["role"]=="system"
         else:
             assert args["model"]==loaded and args["stream"]
-        loaded=gsq
+        if not os.environ.get('TEST_VISION'): loaded=gsq
         def send(obj):
             line=("data: "+json.dumps(obj,ensure_ascii=False)+"\n\n").encode()
             self.wfile.write(line[:8]);self.wfile.write(line[8:])
@@ -162,7 +199,7 @@ with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
                 return bool(self.hwnd)
         app.window=TestWindow(app.DATA,app.ROOT/'StrataChat.ico')
         app.window.prefs.update(tray=False,closeTray=False)
-    with app.Server((app.HOST,0),Fake) as model, app.Server((app.HOST,0),app.Handler) as server:
+    with app.Server((app.HOST,0),Fake) as model, app.Server((app.HOST,0),app.Handler) as server, app.read_session(app.DATA):
         with app.db() as c: c.execute("UPDATE config SET port=?",(model.server_port,))
         threading.Thread(target=model.serve_forever,daemon=True).start()
         threading.Thread(target=server.serve_forever,daemon=True).start()

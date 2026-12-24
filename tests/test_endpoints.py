@@ -40,13 +40,13 @@ class ServerHandler(BaseHTTPRequestHandler):
 
 class Endpoints(unittest.TestCase):
     def test_separation(self):
-        old = app.HOST, app.DATA
+        old = app.DATA
         self.addCleanup(self.restore, old)
         real_connect=app.lm_connect
         def local_fixture(host,port,key):
             return real_connect('127.0.0.1',port,key)
         with patch.object(app,'lm_connect',local_fixture), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp, app.Server(('127.0.0.1',0),ServerHandler) as srv:
-            app.HOST,app.DATA = '127.0.0.1',Path(tmp)
+            app.DATA = Path(tmp)
             app.init()
             srv.received = []
             def check(name, key='', save=True):
@@ -78,6 +78,25 @@ class Endpoints(unittest.TestCase):
                 for name,ip in [('lm-local','192.168.1.20'),('lm-lan','127.0.0.1'),('lm-lan','8.8.8.8')]:
                     with self.assertRaises(ValueError):app.verify(dict(endpoint=name,host=ip,save=True))
                 self.assertNotIn(b'mock-', (app.DATA/'chat.sqlite3').read_bytes())
+                old_config=app.config()
+                self.assertEqual(app.endpoint('strata-local'),('127.0.0.1',47831,''))
+                with self.assertRaisesRegex(ValueError,'401'):
+                    check('strata-local','invalid')
+                self.assertEqual(app.active_endpoint(),'lm-lan')
+                self.assertFalse(check('strata-local','mock-local')['paired'])
+                self.assertEqual(app.active_endpoint(),'strata-local')
+                self.assertEqual(app.config(),old_config)
+                app.generate(dict(job='test-local',model='compact',messages=[dict(role='user',content='test')],
+                                  temperature=.5,top_p=.9,max_tokens=30,reasoning_effort='none'),lambda e:None)
+                self.assertEqual(srv.received[-1],'Bearer mock-local')
+                check('strata',save=False)
+                self.assertEqual(srv.received[-1],'Bearer mock-strata')
+                with self.assertRaises(ValueError):
+                    app.verify(dict(endpoint='strata-local',host='192.168.1.20',save=True))
+                app.dispatch('/forget',dict(endpoint='strata-local'))
+                self.assertFalse(app.profiles()['strata-local']['hasKey'])
+                self.assertEqual(app.config(),old_config)
+                check('lm-lan')
                 with self.assertRaisesRegex(ValueError,'接続先が変わり'):
                     app.generate(dict(job='stale',endpoint='lm-local'),lambda x:None)
                 with self.assertRaisesRegex(ValueError,'選択したモデル'):
@@ -98,7 +117,7 @@ class Endpoints(unittest.TestCase):
 
     @staticmethod
     def restore(old):
-        app.HOST,app.DATA=old
+        app.DATA=old
         app.voice_bank.configure(app.DATA)
 
 

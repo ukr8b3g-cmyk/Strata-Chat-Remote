@@ -1,5 +1,7 @@
 'use strict';
 const setupLabels={
+ '#endpoint option[value="strata-local"]':['Strata（このPC）','Strata (this PC)'],
+ '#endpoint option[value="strata"]':['Strata（接続先を指定）','Strata (custom address)'],
  '#network h2':['接続設定','Connection'], '[for=endpoint]':['接続先','Server'], '#endpoint option[value="lm-local"]':['LM Studio（このPC）','LM Studio (this PC)'], '#endpoint option[value="lm-lan"]':['LM Studio（セカンドPC）','LM Studio (other PC)'], '#useHere':['このPC','This PC'], '#useLan':['別のPC','Other PC'],
  '#scan':['LANで検出','Find on LAN'], '[for=address]':['API ベース URL または IPv4 アドレス','API base URL or IPv4 address'],
  '[for=secret]':['APIキー','API key'], '#openPacks':['音声機能と診断','Voice & diagnostics'],
@@ -14,10 +16,11 @@ const setupEnglish=()=>localStorage.getItem('setupLocale')==='en';
 function setupLanguage(){
  const en=setupEnglish();
  for(const [key,text] of Object.entries(setupLabels))document.querySelector(key).textContent=text[+en];
+ $('endpoint').querySelectorAll('optgroup').forEach((g,i)=>g.label=(en?['This PC','Other PC']:['このPC','セカンドPC'])[i]);
  $('setupLang').textContent=en?'日本語':'English';
  for(const [selector,text] of [
   ['#network p','The key is encrypted for this Windows account. Connections use HTTP. Use a trusted LAN only.'],
-  ['#packs p','Voice is optional. Sizes exclude libraries.'],
+  ['#packs p','All downloads are optional. For images select Anima and a CPU or NVIDIA engine. Allow extra space for libraries and extraction.'],
   ['#packList + small','Haas runs on Windows. Q4_K (CPU) is the default. Select Q8_0 once for CPU and Vulkan GPU recognition. Speech synthesis defaults to Windows CPU (Balanced). Fast uses the same model. GPU synthesis requires NVIDIA CUDA.'],
   ['#packs details small','Only use a trusted installation. Its Python and engine will run locally. Leave blank to stop sharing. Models are not moved.']
  ]){
@@ -26,11 +29,11 @@ function setupLanguage(){
  if(config?.profiles)syncEndpointFields();
 }
 function syncEndpointFields(){
- const name=$('endpoint').value,lm=name!=='strata',en=setupEnglish(),profile=config.profiles[name];
- $('switchSetup').hidden=lm;
+ const name=$('endpoint').value,lm=name.startsWith('lm-'),local=name==='strata-local',en=setupEnglish(),profile=config.profiles[name];
+ $('switchSetup').hidden=lm||local;
  if(!lm)remoteHint();
- document.querySelector('#network .targets').hidden=lm;
- $('address').readOnly=name==='lm-local';
+ document.querySelector('#network .targets').hidden=lm||local;
+ $('address').readOnly=name.endsWith('-local');
  $('address').placeholder=lm?'192.168.1.20':'http://…/v1';
  $('keyLabel').textContent=lm?(en?'API token (only with authentication)':'APIトークン（認証を使う場合のみ）'):(en?'API key':'APIキー');
  $('secret').placeholder=profile.hasKey?(en?'Saved · enter again to change':'保存済み（変更するときだけ入力）'):
@@ -43,6 +46,7 @@ $('setupLang').onclick=()=>{
 setupLanguage();
 function targetHelp(here){
  const ep=$('endpoint').value;
+ if(ep==='strata-local'){$('targetHelp').textContent=setupEnglish()?'Paste the API key from Strata on this PC. LAN sharing is not needed.':'このPCの Strata で「その他」→「配信」のAPIキーを貼り付けます。LAN共有は不要です。';return}
  if(ep!=='strata'){
   const local=ep==='lm-local';
   $('targetHelp').textContent=setupEnglish()?(local?'Start the local LM Studio server. LAN sharing and CORS can stay off.':'Start LM Studio on the other PC, enable Serve on Local Network and enter its LAN IPv4 address. Use authentication.'):
@@ -95,7 +99,9 @@ function selectAvailableASR(installed=[]){
  opts.voiceEngine=next;
  localStorage.setItem('prefs',JSON.stringify(opts));
 }
-const packNames={haas15_q8:'Haas v1.5 Q8_0（CPU / GPU 共用）',haas15_q4:'Haas v1.5 Q4_K（標準・CPU）',haas:'Haas v1.0（従来版）',whisper:'Whisper Base',cpu:'CPU・PDD4（バランス／高速）',pdd4:'GPU・PDD4',pdd2:'GPU・PDD2'};
+const packNames={haas15_q8:'Haas v1.5 Q8_0（CPU / GPU 共用）',haas15_q4:'Haas v1.5 Q4_K（標準・CPU）',haas:'Haas v1.0（従来版）',whisper:'Whisper Base',cpu:'CPU・PDD4（バランス／高速）',pdd4:'GPU・PDD4',pdd2:'GPU・PDD2',
+ meguru:'Meguru（相づち・CPU）',anima:'Anima 共通モデル・辞書（画像生成に必須）',
+ art_cpu:'画像エンジン・CPU',art_gpu:'画像エンジン・NVIDIA CUDA 12'};
 let poll, nativeRuntime, haasRuntime;
 function showPacks(data,init=false){
  clearTimeout(poll);
@@ -108,7 +114,7 @@ function showPacks(data,init=false){
   const label=node('label'),check=node('input');
   check.type='checkbox';check.value=key;check.disabled=data.running||item.shared;
   check.checked=selected.has(key)&&!item.shared;
-  const name=setupEnglish()?({haas15_q8:'Haas v1.5 Q8_0 (CPU / GPU)',haas15_q4:'Haas v1.5 Q4_K (default, CPU)',haas:'Haas v1.0 (legacy)',cpu:'CPU PDD4 (Balanced / Fast)'})[key]||packNames[key]:packNames[key];
+  const name=setupEnglish()?({meguru:'Meguru (CPU)',anima:'Anima model and dictionary',art_cpu:'Image engine (CPU)',art_gpu:'Image engine (NVIDIA CUDA 12)',haas15_q8:'Haas v1.5 Q8_0 (CPU / GPU)',haas15_q4:'Haas v1.5 Q4_K (default, CPU)',haas:'Haas v1.0 (legacy)',cpu:'CPU PDD4 (Balanced / Fast)'})[key]||packNames[key]:packNames[key];
   label.append(check,name,node('small','',item.shared?(setupEnglish()?'Shared':'Studio を共有'):item.ready?(setupEnglish()?'Installed':'導入済み'):item.mb.toLocaleString()+' MB'));
   $('packList').append(label);
  }
@@ -122,7 +128,7 @@ async function packs(path,args={},init=false){
  try{showPacks(await api(path,args),init)}catch(e){$('packStatus').textContent=message(e)}
 }
 
-$('openPacks').onclick=$('settingsPacks').onclick=async()=>{
+$('artPacks').onclick=$('openPacks').onclick=$('settingsPacks').onclick=async()=>{
  $('packs').showModal();$('packs').scrollTop=0;await packs('components',{},true);
  const r=await api('resources',{});
  $('hardware').textContent='メモリ '+Math.round(r.ram/1024)+' GB  ·  '+(r.vram?'GPU 空き '+(r.free/1024).toFixed(1)+' / '+(r.vram/1024).toFixed(1)+' GB':'NVIDIA GPU 未検出');
@@ -130,8 +136,8 @@ $('openPacks').onclick=$('settingsPacks').onclick=async()=>{
 $('saveFolder').onclick=()=>packs('components-config',{folder:$('folderPath').value,studio:$('studioPath').value},true);
 $('installPacks').onclick=()=>{
  const keys=checkedPacks();
- const needsVC=(keys.includes('cpu')&&nativeRuntime===false)||(keys.some(k=>k.startsWith('haas15_'))&&haasRuntime===false);
- if(needsVC&&!confirm(setupEnglish()?'Download and install Microsoft Visual C++ x64 for the selected voice features?':'選択した音声機能に必要な Visual C++ x64 を Microsoft から取得し、インストールしますか？'))return;
+ const needsVC=(keys.some(k=>['cpu','meguru','art_cpu','art_gpu'].includes(k))&&nativeRuntime===false)||(keys.some(k=>k.startsWith('haas15_'))&&haasRuntime===false);
+ if(needsVC&&!confirm(setupEnglish()?'Download and install Microsoft Visual C++ x64 for the selected features?':'選択した機能に必要な Visual C++ x64 を Microsoft から取得し、インストールしますか？'))return;
  packs('components-install',{keys});
 };
 $('removePacks').onclick=()=>{
@@ -146,7 +152,7 @@ $('diagnose').onclick=async()=>{
   }
   if(config.saved)await check(usingLM()?'LM Studio API':'Strata API',async()=>{const data=await api('verify',{});return '接続済み · '+data.models.length+' 件'});
   else lines.push('Strata API  未設定');
-  if(usingLM())lines.push('Model Switch  LM Studioでは不要');
+  if(usingLM()||localStrata())lines.push('Model Switch  この接続では不要');
   else if(config.paired)await check('Model Switch',async()=>{await api('switch-list',{})});
   else lines.push('Model Switch  未登録（任意）');
   for(const [k,item] of Object.entries(data.items))lines.push(packNames[k]+'  '+(item.ready?'導入済み':'未導入'));

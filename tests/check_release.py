@@ -28,6 +28,8 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
             for wheel in wheels:
                 with ZipFile(BytesIO(z.read(wheel))) as whl:
                     assert any('/licenses/license' in p.lower() for p in whl.namelist()),wheel
+            assert z.read('native/EdgeShare.exe')==Path('build/native/EdgeShare.exe').read_bytes()
+            assert len([p for p in paths if p.startswith('docs/images/stamps/')])>=4
             assert 'pet-white.png' not in paths
             assert {p for p in paths if p.endswith(('.mp3','.flac'))}=={'voices/miu.mp3'}
             assert hashlib.sha256(z.read('voices/miu.mp3')).hexdigest()=='de66fdfc1f9a5be7ad49bb029e9ae2aa929441b6fa6daa584fb766554cf388c8'
@@ -38,7 +40,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
         for path in paths:
             original=z.read(path)
             assert original==(app/path).read_bytes(),path
-            if not path.startswith(('runtime/','wheels/')) and path not in (name+'.exe','remote-package.txt'):
+            if not path.startswith(('runtime/','wheels/')) and path not in (name+'.exe','remote-package.txt','native/EdgeShare.exe'):
                 assert original==Path(path).read_bytes(),path
             if path in voices:
                 assert original==Path(path).read_bytes() and original[:4]==b'RIFF'
@@ -54,7 +56,7 @@ for name,archive in [('StrataChat','main'),('StrataModelSwitch','switch')]:
                     assert marker.lower() not in original.lower() and marker.decode().lower().encode('utf-16le') not in original.lower(),path
                 for payload in (original,original.replace(b'\x00',b'')):
                     assert not re.search(rb'192\.168\.0\.(?!0/16\b)\d+\b',payload),path
-        screens={p for p in paths if p.startswith('docs/images/')}
+        screens={p for p in paths if p.startswith('docs/images/') and p.endswith('.png')}
         assert len(screens)==24 and {'docs/images/title.png','docs/images/model-quick.png','docs/images/settings-search.png','docs/images/asr-defaults.png','docs/images/model-load.png','docs/images/model-defaults.png'}<=screens and screens==set(re.findall(r'\]\((docs/images/[^)]+)\)',z.read('README.md').decode()))
         for image in screens:
             assert z.read(image)==Path(image).read_bytes(),image

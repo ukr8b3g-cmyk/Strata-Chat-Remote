@@ -156,6 +156,7 @@ const conversationReport=(()=>{
   }
   stats.target={chat:current,endpoint:config.endpoint,host:config.host,port:config.port,model:$('model').value};
   if(opts.turns===0){stats.rows=[];return}
+  if(answer.memoryIds?.length)return;
   stats.rows.push({質問:question,回答:cleanReply(answer.content)});
   if(opts.turns>0&&stats.rows.length>opts.turns)stats.rows.splice(0,stats.rows.length-opts.turns);
  }
@@ -183,7 +184,7 @@ const conversationReport=(()=>{
   const scope='直近'+rows.length+'往復'+(clipped?'（一部抜粋）':'');
   result={...stats.target,rows,scope};
   make.textContent='会話をまとめる';make.title=scope+'を現在のモデルで要約';
-  if(opts.recapMode==='auto'){
+  if(opts.recapMode==='auto'&&!opts.eco){
    const r=result;
    // The just-cancelled voice request may still be unwinding its playback.
    const whenFree=()=>{
@@ -201,7 +202,8 @@ const conversationReport=(()=>{
 const companion=(()=>{
  const badge=$('petBadge'),label=$('petStatus'),seconds=$('petSeconds'),cancel=$('petCancel');
  const names={
-  ready:'準備しています',mic:'マイクを確認中',asrWarm:'認識を準備中',warm:'声を準備中',
+  ecoFiles:'ファイルを確認中',ecoAlarm:'通知を登録中',ecoNote:'メモを保存中',ecoImages:'画像を確認中',ecoList:'一覧を確認中',
+  ready:'モデルを読み込み中',mic:'マイクを確認中',asrWarm:'認識を準備中',warm:'声を準備中',
   listen:'聞いています',hear:'聞き取り中',pause:'続きを待っています',asr:'文字起こし中',
   held:'一時停止中',mute:'ミュート中',waiting:'応答を待っています',think:'考え中',write:'回答を生成中',
   plan:'調べ方を確認中',review:'資料を照合中',search:'調べています',url:'ページを確認中',speak:'お話し中',prepare:'声を準備中',
@@ -264,7 +266,7 @@ const companion=(()=>{
   const slow=wait&&elapsed>=5000;
   const long=wait&&elapsed>=15000;
   const text=k==='load'?load.label:k==='error'?flash.text:names[k];
-  const detail=long&&k==='load'&&load.label.includes('モデルを読み込み')?' · 初回は時間がかかります':'';
+  const detail=long&&k==='load'&&$('chatLoading').hidden&&load.label.includes('モデルを読み込み')?' · 初回は時間がかかります':'';
   if(label.textContent!==text)label.textContent=text;
   seconds.textContent=slow?Math.floor(elapsed/1000)+'秒'+detail:'';
   seconds.hidden=!slow;

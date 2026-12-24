@@ -2,7 +2,7 @@
 // This layer operates on a disposable spoken copy. It never edits the chat or the voice anchor.
 const acting=(()=>{
  const defaults={emotionLevel:'natural',actingLevel:'natural',autoEmotion:true,manualEmotion:'calm',
-  personalActing:true,petEmotion:true,useTerms:true,readTerms:'',userReading:''};
+  voiceContinuity:'auto',personalActing:true,petEmotion:true,useTerms:true,readTerms:'',userReading:''};
  const people={
   miu:['穏やかに、笑い声を挟まずに','gentle, composed','pause'],
   yui:['微笑み、少しお茶目に','gentle, subtly playful','chuckle'],
@@ -28,10 +28,22 @@ const acting=(()=>{
   return Object.fromEntries(Object.entries(defaults).map(([key,v])=>[key,typeof v==='boolean'?$(key).checked:$(key).value.trim()]));
  }
  function fill(o){
+  $('readWord').value=$('readKana').value='';
+  $('readEditStatus').textContent='登録したら、設定を保存してください。';
   for(const [key,v] of Object.entries(defaults))$(key)[typeof v==='boolean'?'checked':'value']=o[key]??v;
   update();
  }
+ function preview(){
+  const hits=[];
+  try{
+   const o={...read(),readMode:$('readMode').value,voiceTerms:$('voiceTerms').value,userName:$('userName').value.trim()};
+   $('readPreview').textContent=pronunciation(o)($('readExample').value,hits);
+   $('readHits').textContent=o.readMode==='native'?'原語優先のため変換しません。':
+    [...new Set(hits.map(h=>h.word+' → '+h.reading+'（'+h.source+'）'))].join('、')||'適用する語はありません。';
+  }catch(e){$('readPreview').textContent='';$('readHits').textContent='辞書の入力形式を確認してください。'}
+ }
  function update(){
+  preview();
   const id=$('ttsCharacter').value,info=people[desk.presets[id]?.base||id];
   $('manualMood').hidden=$('autoEmotion').checked;
   $('actingHint').textContent=$('personalActing').checked&&$('ttsTone').checked&&$('ttsStyle').value==='character'&&info?info[0]:'共通の演技を使います。';
@@ -87,33 +99,59 @@ const acting=(()=>{
   return {mood,style,delivery,event,face:o.petEmotion&&(level!=='off'||event)&&!plain?mood:''};
  }
  const escape=word=>word.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
+ const fold=s=>s.replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/　/g,' ');
+ const wordKey=s=>fold(s).toLowerCase().replace(/[ \t]+/g,' ');
  function pronunciation(o){
   const mode=o.readMode||'auto';
   if(mode==='native')return text=>text;
   const map=new Map();
-  const add=(k,v)=>map.set(k.toLowerCase(),{k,v});
-  const common={'ChatGPT':'チャットジーピーティー','GitHub':'ギットハブ','RTX':'アールティーエックス','Irodori-TTS':'イロドリティーティーエス','GPU':'ジーピーユー','CPU':'シーピーユー','RAM':'ラム','USB':'ユーエスビー','Windows':'ウィンドウズ','YouTube':'ユーチューブ','Wi-Fi':'ワイファイ','Python':'パイソン','OpenAI':'オープンエーアイ'};
+  const add=(k,v,source='標準')=>map.set(wordKey(k),{v,source});
+  const common={'ChatGPT':'チャットジーピーティー','GitHub':'ギットハブ','RTX':'アールティーエックス','Irodori-TTS':'イロドリティーティーエス','Irodori':'イロドリ','GPU':'ジーピーユー','CPU':'シーピーユー','RAM':'ラム','VRAM':'ブイラム','USB':'ユーエスビー','Windows':'ウィンドウズ','YouTube':'ユーチューブ','Wi-Fi':'ワイファイ','Python':'パイソン','OpenAI':'オープンエーアイ','LM Studio':'エルエムスタジオ','Strata Chat':'ストラタチャット','Qwen':'クウェン','Gemma':'ジェンマ','SQLite':'エスキューライト','LoRA':'ローラ','WebP':'ウェッピー','Haas':'ハース','GGUF':'ジージーユーエフ','API':'エーピーアイ','TTS':'ティーティーエス'};
   if(mode!=='terms')for(const [k,v] of Object.entries(common))add(k,v);
   if(mode==='ja')for(const [k,v] of Object.entries({good:'グッド',morning:'モーニング',hello:'ハロー',world:'ワールド',thank:'サンク',you:'ユー',voice:'ボイス',test:'テスト',chat:'チャット',model:'モデル'}))add(k,v);
   if(o.useTerms){
    for(const [read,word] of terms(o.voiceTerms||'')){
-    const old=map.get(word.toLowerCase());
-    if(!old||/^[ァ-ヶー・ 　]+$/.test(read)||!/^[ァ-ヶー・ 　]+$/.test(old.v))add(word,read);
+    const old=map.get(wordKey(word));
+    if(!old||/^[ァ-ヶー・ 　]+$/.test(read)||!/^[ァ-ヶー・ 　]+$/.test(old.v))add(word,read,'音声入力');
    }
   }
-  for(const [word,read] of terms(o.readTerms||''))add(word,read);
-  if(o.userName&&o.userReading)add(o.userName,o.userReading);
-  function adapt(s){
-   if(mode==='auto'&&!/[ぁ-んァ-ヶ一-龠]/.test(s)&&/^[a-z ,.'!?]+$/i.test(s)&&s.trim().includes(' '))return s;
-   if(mode!=='terms')s=s.replace(/\b(\d+(?:\.\d+)?)\s*(GB|MB|TB|GHz|MHz|kHz|Hz|fps)\b/gi,(m,n,u)=>map.get(m.toLowerCase())?.v||n+({gb:'ギガバイト',mb:'メガバイト',tb:'テラバイト',ghz:'ギガヘルツ',mhz:'メガヘルツ',khz:'キロヘルツ',hz:'ヘルツ',fps:'エフピーエス'})[u.toLowerCase()]);
-   return s.replace(re,key=>map.get(key.toLowerCase())?.v??key);
-  }
+  for(const [word,read] of terms(o.readTerms||''))add(word,read,'読み上げ');
+  if(o.userName&&o.userReading)add(o.userName,o.userReading,'名前');
   if(!map.size)return text=>text;
-  const pattern=[...map.values()].sort((a,b)=>b.k.length-a.k.length).map(({k})=>
-   (/^[a-z0-9]/i.test(k)?'(?<![a-zA-Z0-9_])':'')+escape(k)+(/[a-z0-9]$/i.test(k)?'(?![a-zA-Z0-9_])':'')).join('|');
-  const re=new RegExp(pattern,'gi');
-  return text=>text.split(/(https?:\/\/[^\s]+|\x60{3}[\s\S]*?\x60{3}|\x60[^\x60]*\x60)/g)
-   .map((s,i)=>i%2?s:adapt(s)).join('');
+  // Match on a length-preserving folded copy. Never run a replacement through another rule.
+  const pattern=[...map.keys()].sort((a,b)=>b.length-a.length).map(k=>
+   (/^[a-z0-9]/i.test(k)?'(?<![a-zA-Z0-9_])':'')+escape(k).replace(/ /g,'[ \\t]+')+(/[a-z0-9]$/i.test(k)?'(?![a-zA-Z0-9_])':''));
+  const units={gb:'ギガバイト',mb:'メガバイト',tb:'テラバイト',ghz:'ギガヘルツ',mhz:'メガヘルツ',khz:'キロヘルツ',hz:'ヘルツ',fps:'エフピーエス'};
+  if(mode!=='terms')pattern.push('(?:\\b\\d+(?:\\.\\d+)?[ \\t]*(?:'+Object.keys(units).join('|')+'))\\b');
+  const re=new RegExp(pattern.join('|'),'gi');
+  function adapt(s,hits){
+   const folded=fold(s);
+   const english=mode==='auto'&&/^[a-z ,.'!?]+$/i.test(folded)&&folded.trim().includes(' ');
+   let result='',offset=0;
+   for(const m of folded.matchAll(re)){
+    const k=wordKey(m[0]);
+    let rule=map.get(k);
+    if(!rule){
+     const pair=/^([\d.]+)\s*([a-z]+)$/.exec(k);
+     if(pair&&units[pair[2]])rule={v:pair[1]+units[pair[2]],source:'単位'};
+    }
+    if(!rule||english&&rule.source==='標準'&&wordKey(folded.trim().replace(/[.!?]+$/,''))!==k)continue;
+    const end=m.index+m[0].length;
+    result+=s.slice(offset,m.index)+rule.v;
+    hits?.push({word:s.slice(m.index,end),reading:rule.v,source:rule.source});
+    offset=end;
+   }
+   return result+s.slice(offset);
+  }
+  return (text,hits)=>text.split(/((?:https?:\/\/|www\.)[^\s。！？「」]+|\x60{3}[\s\S]*?(?:\x60{3}|$)|~{3}[\s\S]*?(?:~{3}|$)|\x60[^\x60\n]*(?:\x60|$)|[\w.+-]+@[\w.-]+\.[a-z]+|\[[a-z][a-z ,\-]*\])/gi)
+   .map((s,i)=>i%2?s:adapt(s,hits)).join('');
+ }
+ function linkKey(o,v,a,engine){
+  // Fixed Miu already has a stable reference. Linking increased drift in both decoder trials.
+  if(o.voiceContinuity==='auto'&&v.tts.speaker==='miu')return '';
+  if(!['cpu_balance','cpu_fast'].includes(engine)||!['auto','linked'].includes(o.voiceContinuity)
+     ||a.event||!['neutral','technical','calm'].includes(a.mood))return '';
+  return JSON.stringify([engine,o.ttsCharacter,v.key,v.readEnding,v.tts,a.style,a.mood,a.delivery,o.emotionLevel,o.actingLevel,o.personalActing]);
  }
  function cast(text,o){
   const ids=new Map();
@@ -145,11 +183,17 @@ const acting=(()=>{
  }
  function report(m,timing){
   if(timing!==undefined){
+   if(timing?.continued)m.continued=(m.continued||0)+1;
+   if(timing?.primed)m.primed=(m.primed||0)+1;
+   if(timing?.prefix_fallback)m.fallback=true;
    for(const name of ['text_ms','sampling_ms','codec_ms','wall_ms','audio_ms'])
     if(Number.isFinite(timing?.[name]))m[name]=(m[name]||0)+timing[name];
   }
   const t=m.turn,lines=[engineNames[m.engine]+'　'+m.count+'区間'];
   const add=(label,n)=>{if(Number.isFinite(n))lines.push(label+'　'+Math.round(n)+' ms')};
+  if(m.continued)lines.push('直前の声を使用　'+m.continued+'区間');
+  if(m.primed)lines.push('うち先読み済み　'+m.primed+'区間');
+  if(m.fallback)lines.push('声を引き継げず通常合成に切り替えました。');
   add('文字起こし',t?.asr);
   add('回答の最初の文字まで',t?.firstText);
   add('回答の生成完了まで',t?.llm);
@@ -161,7 +205,7 @@ const acting=(()=>{
   if(m.wall_ms>0&&m.audio_ms>0)lines.push('合成速度　'+(m.audio_ms/m.wall_ms).toFixed(2)+'倍');
   $('voiceReport').textContent=lines.join('\n');
  }
- return {report,defaults,read,fill,update,people,moods,detect,decide,pronunciation,cast,quietReply,spokenLine};
+ return {preview,linkKey,wordKey,report,defaults,read,fill,update,people,moods,detect,decide,pronunciation,cast,quietReply,spokenLine};
 })();
 
 window.addEventListener('DOMContentLoaded',()=>{
@@ -169,15 +213,32 @@ window.addEventListener('DOMContentLoaded',()=>{
  for(const [key,[name]] of Object.entries(acting.moods))mood.add(new Option(name,key));
  $('params').addEventListener('change',acting.update);
  $('readTerms').oninput=()=>$('readTerms').setCustomValidity('');
+ for(const id of ['readExample','voiceTerms','readTerms','userName','userReading','useTerms','readMode'])$(id).addEventListener('input',acting.preview);
+ function edit(remove){
+  const word=$('readWord').value.trim(),kana=$('readKana').value.trim(),field=$('readTerms'),msg=$('readEditStatus');
+  if(!word||(!remove&&!kana)||/→|->/.test(word)||(!remove&&/→|->/.test(kana))){
+   msg.textContent=remove?'削除する表記を入力してください。':'矢印を含めず、表記と読み方を入力してください。';return;
+  }
+  const rows=field.value.split('\n'),rest=rows.filter(line=>acting.wordKey(line.split(/→|->/)[0].trim())!==acting.wordKey(word));
+  const found=rest.length!==rows.length;
+  if(remove&&!found){msg.textContent='読み上げ辞書にこの表記はありません。';return}
+  if(!remove)rest.push(word+' → '+kana);
+  field.value=rest.join('\n').trim();
+  if(!acting.wordKey($('readExample').value).includes(acting.wordKey(word)))$('readExample').value=word;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  msg.textContent='「'+word+'」を'+(remove?'削除':found?'更新':'登録')+'しました。設定を保存すると反映されます。';
+ }
+ $('putReading').onclick=()=>edit(false);
+ $('removeReading').onclick=()=>edit(true);
  $('scriptExample').onclick=()=>{
   const field=$('castText');
-  field.setRangeText('地の文：朝の公園で二人は出会いました。\nヒナ：やった！ 今日は一緒に遊べるね！\nレイ：まずは、どこへ行きましょうか？\n',field.selectionStart,field.selectionEnd,'end');
+  field.setRangeText('地の文：朝の公園で二人は出会いました。\nヒナ：やった！ 今日は一緒に遊べるね！\nユイ：まずは、どこへ行きましょうか？\n',field.selectionStart,field.selectionEnd,'end');
   field.focus();
  };
  $('castNames').textContent=[...featuredVoices].map(id=>characters.get(id).name).join('、');
  for(const id of ['castPlay','actingTest','readingTest']){
   $(id).onclick=event=>{
-   const settings={...opts,...speechOptions(),...acting.read(),userName:$('userName').value.trim(),voiceTerms:$('voiceTerms').value};
+   const settings={...opts,...speechOptions(),...acting.read(),readMode:$('readMode').value,userName:$('userName').value.trim(),voiceTerms:$('voiceTerms').value};
    const field=id==='castPlay'?'castText':id==='readingTest'?'readExample':'emotionExample';
    const text=$(field).value.trim();
    if(!text){$(field).focus();return}

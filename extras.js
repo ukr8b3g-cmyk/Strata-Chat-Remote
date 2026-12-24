@@ -10,11 +10,12 @@ const settingsPages=(()=>{
  function select(page,focus=false){
   if(!page)return;
   dismiss();
-  for(const [p,b] of controls){
-   p.hidden=p!==page;
-   if(p===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  if(current!==page){
+   if(current){current.hidden=true;controls.get(current).removeAttribute('aria-current')}
+   page.hidden=false;controls.get(page).setAttribute('aria-current','page');
   }
   current=page;jump.value=page.id;
+  void refreshEngine();
   body.scrollTop=0;
   localStorage.setItem('settingsPage',page.id);
   const b=controls.get(page);
@@ -22,10 +23,18 @@ const settingsPages=(()=>{
    nav.scrollTop=Math.max(0,b.offsetTop-nav.clientHeight/2);
   if(focus)page.querySelector('h3').focus({preventScroll:true});
  }
- for(const page of pages){
+ // The same navigation order is used for the sidebar, compact menu and keyboard.
+ const groups=[
+  ['基本',['chat','model','presets','display']],
+  ['音声とキャラクター',['talk','mic','voice','acting','dictionary','library','avatar']],
+  ['画像と歌',['art','song']],
+  ['記憶とシステム',['memory','performance','backup','keys']]
+ ];
+ for(const [label,ids] of groups)for(const id of ids){
+  const page=$('pref-'+id);
   const title=page.querySelector('h3');title.tabIndex=-1;
-  if(group!==page.dataset.group){
-   group=page.dataset.group;nav.append(node('div','prefGroup',group));
+  if(group!==label){
+   group=label;nav.append(node('div','prefGroup',group));
   }
   const b=button(title.textContent,page.dataset.icon,()=>select(page));
   b.type='button';b.setAttribute('aria-controls',page.id);
@@ -49,23 +58,35 @@ const settingsPages=(()=>{
  const aliases={temp:'temperature',top:'topp',topK:'topk',exclusive:'アンロード 解放 メモリ 排他',
   ttsEngine:'TTS Irodori 読み上げエンジン',voiceEngine:'マイク 文字起こし Haas 音声入力',
   webSetting:'ネット 検索 ウェブ',loopSetting:'Web 調査 ループ 追加検索',userName:'名前 ニックネーム',closeTray:'常駐',autoLaunch:'スタートアップ',
-  ttsCharacter:'キャラクター ボイス',talkPace:'無音 マイク',voicePet:'ペット',limit:'出力上限'};
+  ttsCharacter:'キャラクター ボイス',talkPace:'無音 マイク',voicePet:'ペット',limit:'出力上限',
+  ecoPrefs:'エコ 自発行動 独り言 通知 リマインダー GPU',imageDetail:'画像認識 画像解析 OCR Vision',
+  meguru:'めぐる メグル 相づち',voiceContinuity:'声質 発話 連続性',artKeepDays:'画像保存 期限 履歴',memoryMode:'長期記憶 覚える'};
  const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s・_-]+/g,'');
+ // Index only labels, never the user's field values. Dynamic preset changes
+ // invalidate the index, while conditional visibility is checked at selection time.
+ let index;
+ new MutationObserver(()=>{index=null}).observe(body,{childList:true,subtree:true,characterData:true});
+ function labels(){
+  const items=[];
+  for(const page of pages){
+   const name=page.querySelector('h3').textContent;
+   for(const el of page.querySelectorAll('h3,h4,label,button:not(.pageLink),summary')){
+    const field=el.control||el;
+    const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();
+    if(text)items.push({el,field,name,text,key:norm(text),alias:norm(aliases[field.id]||'')});
+   }
+  }
+  return items;
+ }
  function search(){
   const q=norm(query.value);
   results.replaceChildren();results.hidden=!q;
   if(!q)return;
   const matches=[];
-  for(const page of pages){
-   const name=page.querySelector('h3').textContent;
-   for(const el of page.querySelectorAll('h3,h4,label,button:not(.pageLink),summary')){
-    if(el.hidden||el.closest('[hidden]:not(.prefPage)'))continue;
-    const field=el.control||el;
-    const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();
-    if(!text)continue;
-    const rank=norm(text)===q?0:norm(text).includes(q)?1:norm(aliases[field.id]||'').includes(q)?2:3;
-    if(rank<3)matches.push({el,field,name,text,rank});
-   }
+  for(const row of index??=labels()){
+   const {el,key,alias}=row;
+   const rank=key===q?0:key.includes(q)?1:alias.includes(q)?2:3;
+   if(rank<3&&!el.closest('[hidden]:not(.prefPage)'))matches.push({...row,rank});
   }
   for(const {el,field,name,text} of matches.sort((a,b)=>a.rank-b.rank)){
    const b=node('button');b.type='button';
@@ -99,7 +120,7 @@ const settingsPages=(()=>{
  return {open,reveal};
 })();
 const desk=(()=>{
- const fields=['contextMode','talkPace','talkMode','textMode','accent','surface','keyNew','keyTalk','gapSeconds'];
+ const fields=['imageDetail','contextMode','talkPace','talkMode','textMode','accent','surface','keyNew','keyTalk','gapSeconds'];
  const flags=['contextRefs','contextShift','contextMemory','contextSpeech','exclusive','modelPrefs','monitor','summarize','holdVoice'];
  const presets=JSON.parse(localStorage.getItem('voiceLibrary')||'{}');
  const stars=new Set(JSON.parse(localStorage.getItem('voiceStars')||'[]'));
@@ -184,7 +205,7 @@ const desk=(()=>{
   if(custom.children.length)menu.insertBefore(custom,menu.children[1]);
   const legacy=node('optgroup');legacy.label='以前の設定';
   for(const k of new Set([id,opts.ttsCharacter,...stars])){
-   if(characters.has(k)&&!featuredVoices.has(k)&&!presets[k])legacy.append(new Option(characters.get(k).name,k));
+   if(characters.has(k)&&!retiredVoices.has(k)&&!featuredVoices.has(k)&&!presets[k])legacy.append(new Option(characters.get(k).name,k));
   }
   if(legacy.children.length)menu.append(legacy);
   const fav=node('optgroup');fav.label='お気に入り';
@@ -268,9 +289,15 @@ const desk=(()=>{
   Object.assign(opts,samplingFor(opts,id));
   rememberModel();apply();
  }
- async function measure(){
+ // Share only an in-flight status read, never a stale allocation decision.
+ let measuring;
+ function measure(){
+  return measuring??=readResources().finally(()=>{measuring=null});
+ }
+ async function readResources(){
   try{
    latest=await api('resources',{});
+   window.proactive?.sample(latest);
    const fmt=(total,free)=>total?((total-free)/1024).toFixed(1)+' / '+Math.round(total/1024)+' GB':'取得不可';
    $('usage').textContent='このPC　VRAM '+fmt(latest.vram,latest.free)+'\nRAM '+fmt(latest.ram,latest.available);
   }catch{$('usage').textContent='使用量を取得できません'}

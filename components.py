@@ -9,6 +9,8 @@ ENG=DATA/'engines'
 MANIFEST=json.loads((APP/'models.json').read_text('utf8'))
 ASR=('haas15_q4','haas15_q8','haas','whisper')
 PACKS={'haas15_q4':['haas15_q4'],'haas15_q8':['haas15_q8'],'haas':['haas'],'whisper':['whisper'],'cpu':['cpu'],'pdd4':['pdd4','codec','watermark'],'pdd2':['pdd2','codec','watermark']}
+ART=('art_cpu','art_gpu')
+PACKS.update(meguru=['meguru'],anima=['anima'],art_cpu=['art_cpu'],art_gpu=['art_gpu'])
 LOCK=threading.Lock()
 STATE={'running':False,'message':''}
 FLAGS={'creationflags':subprocess.CREATE_NO_WINDOW}
@@ -39,6 +41,8 @@ def haas15_installed(dest):
 def ready(k):
     k=asr_pack(k)
     if k.startswith('haas15_') and not haas15_installed(engine(k)):return False
+    if k in ART:return (engine(k)/'installed-v1').exists() and (engine(k)/'sd-cli.exe').is_file()
+    if k=='anima':return all((models()/k/r['file']).is_file() and (models()/k/r['file']).stat().st_size==r['size'] for r in MANIFEST[k])
     if k=='cpu':
         row=MANIFEST['cpu'][0]
         model=models()/'cpu'/row['file']
@@ -137,7 +141,7 @@ def python():
 def install_packages(name,dest):
     group=engine(name).name
     log=DATA/'setup.log'
-    STATE['message']='音声ライブラリを準備中… '+group
+    STATE['message']='ライブラリを準備中… '+group
     env=dict(os.environ,STRATA_DATA=str(DATA),STRATA_MODELS=str(models()),PYTHONUTF8='1')
     with log.open('a',encoding='utf8') as out:
         def run(*args):
@@ -157,7 +161,7 @@ def install_packages(name,dest):
                     raise ValueError('認識用ライブラリが使用中です。アプリを終了し、開き直してから「追加・修復」を実行してください。') from None
         run('-m','pip','--isolated','install','--target',str(dest/'packages'),'--upgrade','--no-compile','--disable-pip-version-check',
             '--no-warn-script-location','--find-links',str(APP/'wheels'),'--only-binary=:all:','-r',str(APP/(group+'.txt')))
-        imports={'gpu':'import torch,torchaudio,tts_engine,pdd4_engine,dacvae,silentcipher','haas':'import av,torch,sentencepiece,safetensors,soundfile','whisper':'import faster_whisper'}
+        imports={'meguru':'import numpy,onnxruntime,tokenizers','gpu':'import torch,torchaudio,tts_engine,pdd4_engine,dacvae,silentcipher','haas':'import av,torch,sentencepiece,safetensors,soundfile','whisper':'import faster_whisper'}
         try:
             if group=='haas15':
                 run('-X','utf8','-c',probe)
@@ -181,6 +185,9 @@ def work(keys,remove):
         for name in sorted(keys,key=lambda k:k!='cpu'):
             dest=engine(name)
             if is_shared(name):continue
+            if name in ART:
+                art_runtime(name,remove)
+                continue
             if remove:
                 # Only files in the selected dedicated model namespace. Do not delete a shared Studio.
                 for row in MANIFEST[name]:
@@ -189,6 +196,10 @@ def work(keys,remove):
                 continue
             dest.mkdir(parents=True,exist_ok=True)
             if name=='cpu':install_cpu(dest)
+            elif name=='anima':pass
+            elif name=='meguru':
+                ensure_native_runtime()
+                install_packages(name,dest)
             elif dest not in prepared:
                 if name.startswith('haas15_'):
                     check_avx2()
@@ -232,6 +243,9 @@ def dispatch(route,args,data,tts,media):
         if route!='/components-install':raise ValueError('操作を確認してください。')
         keys=args.get('keys',[])
         if not keys or not all(k in PACKS for k in keys):raise ValueError('機能を選んでください。')
+        if 'meguru' in keys:
+            import meguru
+            meguru.close()
         tts.release()
         media._release_recognizer(force=True)
         STATE.update(running=True,message='準備中…')
@@ -240,3 +254,48 @@ def dispatch(route,args,data,tts,media):
         return report()
     finally:
         if not started:LOCK.release()
+
+def art_runtime(name,remove):
+    import zipfile, shutil, tempfile, re
+    dest=engine(name)
+    marker=dest/'installed-v1'
+    if remove:
+        if marker.exists():
+            for file,sha in json.loads(marker.read_text('utf8')).items():
+                if re.fullmatch(r'(?i)(sd-cli\.exe|[a-z0-9_.+-]+\.dll)',file):
+                    path=dest/file
+                    if path.is_file() and digest(path)==sha:path.unlink()
+            marker.unlink()
+        return
+    ensure_native_runtime()
+    dest.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        files={}
+        for row in MANIFEST[name]:
+            archive=dest/row['file']
+            download(row,archive)
+            with zipfile.ZipFile(archive) as z:
+                for entry in z.infolist():
+                    file=Path(entry.filename).name
+                    if not re.fullmatch(r'(?i)(sd-cli\.exe|[a-z0-9_.+-]+\.dll)',file):continue
+                    out=Path(tmp)/file
+                    with z.open(entry) as src,out.open('wb') as dst:shutil.copyfileobj(src,dst)
+                    files[file]=digest(out)
+            archive.unlink()
+        if 'sd-cli.exe' not in files:raise ValueError('画像エンジンの構成を確認できません。')
+        marker.unlink(missing_ok=True)
+        for file in files:(Path(tmp)/file).replace(dest/file)
+        marker.write_text(json.dumps(files),'utf8')
+
+def choose_folder(title,initial=''):
+    ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+    script="""Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$d=New-Object Windows.Forms.FolderBrowserDialog
+$d.Description=$env:STRATA_PROMPT
+$d.SelectedPath=$env:STRATA_INITIAL
+if($d.ShowDialog() -eq 'OK'){[Console]::Write($d.SelectedPath)}
+$d.Dispose()"""
+    return subprocess.run([str(ps),'-NoProfile','-STA','-NonInteractive','-Command',script],
+        env=dict(os.environ,STRATA_PROMPT=title,STRATA_INITIAL=str(initial)),
+        capture_output=True,check=True,**FLAGS).stdout.decode('utf8')

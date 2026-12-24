@@ -1,7 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 module.exports=async(p,click,feed,go,save)=>{
  const real=!!process.env.TEST_CPU,requests=[],data=[];
- if(real)fs.mkdirSync('tests/results',{recursive:true});
  let delay=100,slowWarm=false,tooLong=false,reply='春は桜が咲きます。',transcript='もうそれいいわ。';
  const source=fs.readFileSync(process.env.TEST_SPEECH_WAV),header=source.indexOf('data')+8;
  const sample=source.subarray(0,header+24000);
@@ -14,11 +13,28 @@ module.exports=async(p,click,feed,go,save)=>{
  await p.route('**/asr-warm',r=>r.fulfill({json:{ready:true}}));
  await p.route('**/audio',r=>r.fulfill({json:{text:transcript}}));
  await p.route('**/chat',async r=>{
+  if(process.env.TEST_ACK_LIVE){
+   const child=require('node:child_process').spawn('python',['-B','-X','utf8','tests/social_live.py']);
+   let output='';child.stdout.on('data',d=>output+=d);child.stderr.pipe(process.stderr);
+   child.stdin.end(JSON.stringify(r.request().postDataJSON())+'\n');
+   await new Promise(ok=>child.on('close',ok));
+   const result=JSON.parse(output);
+   assert(result.done&&result.text);
+   console.log('LAN LFM3',result.first,result.ms,result.text.slice(0,32));
+   return r.fulfill({body:JSON.stringify({text:result.text})+'\n{"done":true}\n'});
+  }
   await new Promise(resolve=>setTimeout(resolve,delay));
   await r.fulfill({body:JSON.stringify({text:reply})+'\n{"done":true}\n'}).catch(()=>{});
  });
  await p.route('**/tts',async r=>{
   const a=r.request().postDataJSON();requests.push(a);
+  if(real&&process.env.TEST_ACK_LIVE&&['あ、はい。','はい。','なるほど。'].includes(a.text)){
+   const res=await r.fetch();
+   const event=(await res.text()).trim().split('\n').map(line=>JSON.parse(line)).find(x=>x.wav);
+   assert(event);
+   fs.writeFileSync('tests/results/ack-live-'+process.env.TEST_ACK_LIVE+'-'+requests.length+'.wav',Buffer.from(event.wav,'base64'));
+   return r.fulfill({response:res});
+  }
   if(real)return r.continue();
   if(slowWarm)await new Promise(resolve=>setTimeout(resolve,1300));
   return r.fulfill({body:JSON.stringify({wav:tooLong?fs.readFileSync(process.env.TEST_SPEECH_WAV).toString('base64'):cue})+'\n{"done":true}\n'});
@@ -113,7 +129,23 @@ module.exports=async(p,click,feed,go,save)=>{
   assert.equal(await p.evaluate(()=>current.messages.at(-1).content),'春は桜が咲きます。');
   await click('#voiceTalk');
  };
- if(real&&process.env.TEST_ACK_ALL){
+ if(real&&process.env.TEST_ACK_LIVE){
+  await p.evaluate(()=>{Object.assign(opts,{holdVoice:false,ttsCharacter:'miu',ttsMode:'fixed',autoName:false});apply()});
+  await click('#voiceTalk');await listen();
+  for(const [mode,q] of [['before','こんにちは。'],['before','春に咲く花を一つだけ教えて。'],['natural','別の花を一つだけ教えて。']]){
+   await p.selectOption('#talkBackchannel',mode);
+   const n=requests.length;
+   await ask(0,q);await p.waitForFunction(()=>plays.some(x=>x[0]==='answer'));await listen();
+   const row={mode,q,times:await p.evaluate(()=>plays.slice()),texts:requests.slice(n).map(x=>x.text)};
+   console.log(row);data.push(row);
+   assert.equal(row.times[0][0],'ack');
+   assert.equal(row.times.filter(t=>t[0]==='ack').length,1);
+   assert(!row.texts.at(-1).startsWith('ミュー（配布版）：'));
+   assert(requests.slice(n).every(x=>x.speaker==='miu'&&x.mode==='fixed'));
+  }
+  await click('#voiceTalk');await p.evaluate(()=>api('tts-release',{}));
+  fs.writeFileSync('tests/results/ack-lfm-'+process.env.TEST_ACK_LIVE+'.json',JSON.stringify(data,null,2));
+ }else if(real&&process.env.TEST_ACK_ALL){
   for(const id of await p.evaluate(()=>[...featuredVoices])){
    await start('natural',id);
    const n=requests.length;

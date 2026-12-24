@@ -80,6 +80,90 @@ const topic = (() => {
   }
   return [...lines.values()].sort((a,b)=>b.score-a.score||b.index-a.index).slice(0,6).sort((a,b)=>a.index-b.index).map(x=>x.value).join('\n').slice(0,760);
  }
+ // Rebuild explicit corrections from this branch only. Work on outgoing copies.
+ function corrections(rows){
+  const latest=new Map();
+  let start=0,previous;
+  const last=rows.at(-1).content;
+  if(/変更前|元々|もともと|最初の|訂正前|履歴|原文|翻訳|引用/.test(last))return '';
+  const fields=[
+   ['集合時刻',/(?:午前|午後|朝|夜)?[0-9０-９]{1,2}時(?:半|[0-9０-９]{1,2}分)?/gu,/集合|合流|待ち合わせ/],
+   ['人数',/[0-9０-９一二三四五六七八九十]+(?:人|名)(?!前|目)/gu,/参加|人数|予約/],
+   ['集合場所',/[東西南北]口|[\p{Script=Han}カ-ン]{1,10}(?:駅|橋|公園|広場)/gu,/集合|合流|待ち合わせ/],
+   ['曜日',/[月火水木金土日]曜(?:日)?/gu,/日程|撮影|集合|予定/]
+  ];
+  for(const [i,row] of rows.entries()){
+   if(row.role!=='user')continue;
+   const q=row.content;
+   if(shift.test(q)||/^ここで別の話/.test(q)){
+    previous={start,values:[...latest]};latest.clear();start=i;continue;
+   }
+   if(previous&&/(?:話を戻|の話に戻|さっきの|先ほどの|最終確認|引き継ぎ)/.test(q)){
+    start=previous.start;latest.clear();
+    for(const [k,v] of previous.values)latest.set(k,v);
+    previous=null;
+   }
+   // A confirmed two-container swap is unambiguous only with a single pair.
+   if(/^(?:訂正[。、])?中身(?:だけ|を)入れ替えた[。！]/.test(q)){
+    for(let j=i-1;j>=start;j--){
+     if(rows[j].role!=='user'||!rows[j].content.includes('箱'))continue;
+     const pair=[...rows[j].content.matchAll(/([白黒赤青黄緑紫茶桃橙灰]色?い?箱)は([ぁ-んァ-ヶ一-龠ー]{1,12})(?=[、。])/gu)];
+     if(pair.length===2&&pair[0][1]!==pair[1][1]&&!/[「『\x60]|なら|仮に/.test(rows[j].content)){
+      const [a,b]=pair;
+      const left=latest.get(a[1])||a[2];
+      latest.set(a[1],latest.get(b[1])||b[2]);
+      latest.set(b[1],left);
+     }
+     break;
+    }
+   }
+   if(!/変更|訂正|だった|じゃなく|ではなく|に変わ/.test(q)||/変更しな|変更せず|変更するなら|変更したら|変更しても|変更でき|変更するか|変更しますか|仮に|もし|\x60|https?:|[「『"]|翻訳|例文/.test(q))continue;
+   for(const clause of q.split(/[。！？\n]/)){
+    if(/[「『]|かも|なら|候補|どう|だっけ|変更しない|変更せず|そのまま|だったら|だったか|だったの/.test(clause))continue;
+    for(const [key,re,anchor] of fields){
+     const vals=clause.match(re)||[],value=vals.at(-1);
+     if(!value||!anchor.test(clause)||!/(?:に変更|に訂正|だった|じゃなく|ではなく|に変わ|訂正)/.test(clause))continue;
+     if(vals.length>2||vals.length>1&&!/から|じゃなく|ではなく/.test(clause))continue;
+     if(!clause.includes(value+'に変更')&&!clause.includes(value+'に訂正')&&!clause.includes(value+'だった')&&!clause.includes(value+'に変わ')&&!/訂正[、:]|じゃなく|ではなく/.test(clause))continue;
+     for(let j=i-1;j>=start;j--){
+      if(rows[j].role!=='user')continue;
+      const part=rows[j].content.split(/[。！？\n]/).find(s=>anchor.test(s)&&s.match(re)?.length===1&&!/[「『\x60]|https?:/.test(s));
+      if(!part)continue;
+      const old=part.match(re)[0];
+      if(vals.length>1&&old!==vals[0])break;
+      latest.set(key,value);
+      if(old!==value){
+       const pattern=new RegExp('(?<![0-9０-９])'+old+'(?![0-9０-９]|半|前|間)','gu');
+       rows[j].content=rows[j].content.replace(part,part.replace(pattern,'（変更済み）'));
+       for(let k=j+1;k<i;k++)if(rows[k].role==='assistant'&&!/[「『\x60]|https?:/.test(rows[k].content)&&rows[k].content.match(re)?.length===1)
+        rows[k].content=rows[k].content.replace(pattern,'（変更済み）');
+      }
+      break;
+     }
+    }
+    const name=/(担当|相手|名前|同行者)(?:は|が|を)(?:[ぁ-んァ-ヶ一-龠]{1,12}?(?:から|じゃなくて?|ではなくて?))?((?:兄|妹|姉|弟|友人)の[ァ-ヶー]+|[ァ-ヶー]{1,12}|[一-龠]{1,6})(?=に変更|に変わ|に訂正|$)/u.exec(clause);
+    if(name&&/から|じゃなく|ではなく|に変更|に変わ|に訂正/.test(clause)){
+     latest.set(name[1],name[2]);
+     // Keep the role attached when a subsequent turn only says "担当".
+     const change=/担当[がは]([ァ-ヶー]{1,12})から/.exec(clause);
+     if(change){
+      for(let j=i-1;j>=start;j--){
+       const prev=rows[j];
+       if(prev.role!=='user'||/[「『\x60]|https?:/.test(prev.content))continue;
+       const role=prev.content.match(/(?:^|[、。])([一-龠ぁ-んァ-ヶー]{1,12}のは)([ァ-ヶー]+)(?=[。！、]|$)/);
+       if(role&&role[2]===change[1]){
+        latest.set('担当',role[1]+name[2]);
+        prev.content=prev.content.replace(role[0],role[0].slice(0,-role[2].length)+'（担当変更済み）');
+        break;
+       }
+      }
+     }
+    }
+   }
+  }
+  if(!latest.size||/^ここで別の話/.test(last))return '';
+  return [...latest].map(([k,v])=>k+'＝'+v).join('、');
+ }
  function assist(messages,o,voice,record){
   const rules=[],last=messages.at(-1);
   if(!last||last.role!=='user'||o.contextMode==='off'||messages.length<2)return rules;
@@ -87,6 +171,10 @@ const topic = (() => {
   if(o.contextShift&&shift.test(text)){
    rules.push('今回は新しい話題です。前の話題の条件を当てはめず、今回の質問に答える。');
    return rules;
+  }
+  const updated=o.contextMemory&&corrections(messages);
+  if(updated&&/予定|集合|合流|担当|人数|予約|名前|相手|待ち合わせ|何時|何曜|誰と|確認|訂正|変更|引き継ぎ|戻して|何色|箱の/.test(text)){
+   last.content='【利用者が訂正した条件（該当の話題のみ）】'+updated+'\n【今回の発言】\n'+text;
   }
   const light=o.contextMode==='light',strong=o.contextMode==='strong';
   const refer=o.contextRefs&&(light||strong||follow.test(text)||/^(?:.{1,12}(?:の方|の場合|のほう|はどう|は[？?]))$/u.test(text));
@@ -97,6 +185,9 @@ const topic = (() => {
   const back=/さっき|先ほど|最初|話に戻|前の話|以前|元の話|ひとつ前|一つ前/.test(text);
   const boundary=o.contextShift&&!back?prior.findLastIndex(m=>m.role==='user'&&shift.test(m.content.trim())):-1;
   const scope=prior.slice(Math.max(0,boundary));
+  if(refer&&o.contextMemory&&typeof focus!=='undefined'&&focus.ack){
+   while(scope.length>=4&&scope.at(-2).role==='user'&&focus.ack.test(focus.key(scope.at(-2).content)))scope.splice(-2);
+  }
   const keep=strong?4:10;
   const old=o.contextMemory&&(refer||strong||o.summarize)&&scope.length>keep*2?facts(scope.slice(0,-keep*2)):'';
   if(old)rules.push('過去の抜粋は参考資料。訂正や条件変更は新しい発言を優先する。');
@@ -115,6 +206,12 @@ const topic = (() => {
    const request=questions.findLast(m=>!follow.test(m.content.trim()))||questions.at(-1);
    const brief=(s,n)=>s.replace(/\s+/g,' ').trim().slice(0,n);
    if(request&&!request.content.includes('```')){
+    // For a short name lookup keep the original spelling, including hiragana.
+    if(!updated&&request===questions.at(-1)&&/^(?:それ|その子|その人|それって|さっきの)[、, ]*(?:の|って)?(?:なんて|何て)?名前(?:を|は|だっけ|何だっけ|教えて|一言で|でしたっけ|ください|[。?？!！ 、])*$/.test(text)
+       &&/^(?:[^。！？\n]{1,30}の名前は[^。！？\n]{1,28}|[^。！？\n]{1,48}という名前です)。?$/.test(request.content.trim())
+       &&!/[？?]|未定|候補|じゃなく|ではなく|訂正|変更|未確定|どちら/.test(request.content)){
+     rules.push('今回は会話で名付けたものの確認です。利用者が書いた名前の表記をそのまま使い、名前だけを短く答える。漢字への変換、実在する対象の推測や解説は不要。');
+    }
     if(/訂正|じゃなく|ではなく|変更/.test(request.content)&&questions.length>1){
      const before=questions[questions.lastIndexOf(request)-1];
      if(before){

@@ -4,3 +4,7 @@
 *.wav binary
 *.mp3 binary
 *.ps1 text eol=crlf
+*.webp binary
+*.exe binary
+# Empty context lines in unified diffs carry a required space.
+native/continuity/*.patch text eol=lf whitespace=-blank-at-eol

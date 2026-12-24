@@ -39,3 +39,11 @@ Windows 用 Python バイナリ内の Microsoft 再頒布可能コードにつ�
 - 上記の Haas-ja v1.0 モデル、[faster-whisper-base](https://huggingface.co/Systran/faster-whisper-base)、各依存ライブラリ。各配布元の条件が適用されます。
 
 Strata Model Switch のインストーラーには、本体用の Python、音声処理コード、音声見本、追加モデルは含まれません。
+
+## v0.3.0 の追加機能
+
+- 歌唱の音声処理には [WORLD](https://github.com/mmorise/World) を利用しています。著作権と再配布条件は同梱の `native/WORLD-LICENSE.txt` に記載しています。FFmpeg は別途ご用意ください。
+- CPU 読み上げ用に連続発話と処理速度を改良したワーカーを追加しています。ライセンスは `native/LICENSE` と `native/NOTICE.md`、ビルド手順と差分はリポジトリ内の `native/continuity` を参照してください。
+- 画像生成の追加時に [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)、[Anima Turbo v1.2b GGUF](https://huggingface.co/EternalDragon/Anima-Turbo-V1.2b-GGUF)、[Qwen3 0.6B Base GGUF](https://huggingface.co/mradermacher/Qwen3-0.6B-Base-GGUF)、[TAEHV](https://github.com/madebyollin/taehv)、[TagComplete-Neo の辞書](https://github.com/ukr8b3g-cmyk/TagComplete-Neo-Multi-CSV) を取得します。NVIDIA 版は CUDA ランタイムを含む配布物を取得します。
+- [Meguru-30M ONNX](https://huggingface.co/alfredplpl/Meguru-30M-onnx) を選んだ場合のみ、INT8 モデル、トークナイザー、ONNX Runtime などを取得します。
+- 上記の追加モデル・画像エンジン・ユーザー指定の LoRA はセットアップ EXE に含めていません。各配布元の利用条件を確認してご利用ください。モデルの取得先と SHA-256 は `models.json` を参照してください。

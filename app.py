@@ -1,6 +1,8 @@
 """Single-user Windows client for Strata and LM Studio."""
 import base64
 import hashlib
+import io
+import errno
 import uuid
 import ctypes as ct
 from contextlib import contextmanager, closing
@@ -15,17 +17,26 @@ import subprocess
 import threading
 import time
 import webbrowser
-import network, components
 import switch_client
+import local_strata
 import desktop
 import media
 import web_lookup
 import agent_loop
+import sys
+import recall
+from sqlite_reads import reader, read_session
+import memory_task
+import eco
+import art_engine
+import art_storage
+import vision_detail
 import local_tts
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "StrataChatRemote"
+import network, components
 HOST = "127.0.0.1"
 session_pair = None
 PORT = 49373
@@ -66,21 +77,33 @@ def db():
         yield conn
 
 
+def previous_host():
+    p=DATA/'previous-host.txt'
+    return network.address(p.read_text('utf-8-sig').strip()) if p.is_file() else ''
+
 def init():
     voice_bank.configure(DATA)
     DATA.mkdir(parents=True, exist_ok=True)
     with db() as c:
+        art_storage.init(c)
         c.execute("CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, updated INTEGER, data TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS pictures(digest TEXT PRIMARY KEY, url TEXT NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, port INTEGER, secret TEXT, host TEXT, pair TEXT)")
+        if 'host' not in {r[1] for r in c.execute('PRAGMA table_info(config)')}:
+            c.execute("ALTER TABLE config ADD COLUMN host TEXT DEFAULT ''")
+            c.execute("ALTER TABLE config ADD COLUMN pair TEXT DEFAULT ''")
+            c.execute("UPDATE config SET host=?", (previous_host(),))
         c.execute("INSERT OR IGNORE INTO config VALUES(1,47831,'','127.0.0.1','')")
         c.execute("CREATE TABLE IF NOT EXISTS lm_endpoints(name TEXT PRIMARY KEY, host TEXT, port INTEGER, secret TEXT)")
+        if 'host' not in {r[1] for r in c.execute('PRAGMA table_info(lm_endpoints)')}:
+            c.execute("ALTER TABLE lm_endpoints ADD COLUMN host TEXT DEFAULT ''")
+            c.execute("UPDATE lm_endpoints SET host=CASE WHEN name='lm-local' THEN '127.0.0.1' ELSE ? END",(previous_host(),))
         c.execute("CREATE TABLE IF NOT EXISTS connection_choice(id INTEGER PRIMARY KEY, name TEXT)")
         c.execute("INSERT OR IGNORE INTO connection_choice VALUES(1,'strata')")
 
 
 def config():
-    with db() as c:
+    with reader(DATA/'chat.sqlite3') as c:
         port,secret,host,pair=c.execute("SELECT port,secret,host,pair FROM config WHERE id=1").fetchone()
         temp=session_pair
         if temp and temp[:3]==(DATA,host,port):
@@ -125,24 +148,29 @@ def loaded_models(rows):
 
 
 def active_endpoint():
-    with db() as c:
+    with reader(DATA/'chat.sqlite3') as c:
         return c.execute("SELECT name FROM connection_choice WHERE id=1").fetchone()[0]
+
+
+STRATA_ENDPOINTS = ("strata", "strata-local")
 
 
 def endpoint(name):
     if name == "strata":
         port, secret, host, _ = config()
         return host, port, secret
-    if name not in ("lm-local", "lm-lan"):
+    if name not in ("lm-local", "lm-lan", "strata-local"):
         raise ValueError("接続先を選んでください。")
-    with db() as c:
+    with reader(DATA/'chat.sqlite3') as c:
         row = c.execute("SELECT host,port,secret FROM lm_endpoints WHERE name=?", (name,)).fetchone()
+    if name == "strata-local":
+        return ("127.0.0.1", row[1], row[2]) if row else ("127.0.0.1", 47831, "")
     return row or ("127.0.0.1" if name == "lm-local" else "", 1234, "")
 
 
 def profiles():
     result = {}
-    for name in ("strata", "lm-local", "lm-lan"):
+    for name in (*STRATA_ENDPOINTS, "lm-local", "lm-lan"):
         host, port, secret = endpoint(name)
         result[name] = dict(host=host, port=port, hasKey=bool(secret))
     return result
@@ -173,7 +201,23 @@ def lm_hint(name):
     return "LM Studioと通信できません。" + where
 
 
+class NoPeerInventory(ValueError):
+    """No listening API or no chat models. Still an error on the selected server."""
+
+
+def inventory_error(exc, connected, hint):
+    # A firewall can silently drop SYN packets instead of refusing the port.
+    # A timeout *after* connecting may mean a busy server. Keep that interlock.
+    if isinstance(exc, ConnectionError) or (not connected and (
+            isinstance(exc, TimeoutError) or getattr(exc, "errno", None) in
+            (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN))):
+        return NoPeerInventory(hint)
+    return ValueError(hint)
+
+
 def lm_verify(name, args, strict=False):
+    if name not in ("lm-local","lm-lan"):
+        raise ValueError("LM Studio の接続先を選んでください。")
     old_host, old, secret = endpoint(name)
     host, port = network.endpoint(args.get("host",old_host),args.get("port",old))
     if name == "lm-local" and host != "127.0.0.1":
@@ -184,7 +228,10 @@ def lm_verify(name, args, strict=False):
     if not key and secret and (host, port) == (old_host, old):
         key = protect(secret, True)
     client, headers = lm_connect(host, port, key)
+    connected = False
     try:
+        client.connect()
+        connected = True
         client.request("GET", "/api/v1/models", headers=headers)
         response = client.getresponse()
         if response.status != 200:
@@ -215,30 +262,31 @@ def lm_verify(name, args, strict=False):
                 if type(size) is int and size > 0:
                     contexts[mid] = size
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError(lm_hint(name)) from exc
+        raise inventory_error(exc, connected, lm_hint(name)) from exc
     except (TypeError, AttributeError, KeyError, json.JSONDecodeError) as exc:
         raise ValueError("LM Studioのモデル一覧を取得できません。API v1対応のサーバーを確認してください。") from exc
     finally:
         client.close()
     if not models:
-        raise ValueError("LM Studioに会話用のモデルがありません。")
+        raise NoPeerInventory("LM Studioに会話用のモデルがありません。")
     preferred = args.get("model")
     if strict and preferred and preferred not in models:
         raise ValueError("選択したモデルがLM Studioにありません。一覧を更新してください。")
     choice = next((m for m in (preferred, *live, "qwen3.5-2b", "qwen3.5-4b") if m in models), models[0])
     data = dict(host=host, port=port, model=choice, models=models, live=live, contexts=contexts, reasoning=reasoning, instances=running, maximum=maximum)
+    data["vision"] = {r["key"]: (r.get("capabilities") or {}).get("vision") for r in rows if r.get("key") in models}
     return data, key
 
 
 def verify(args):
     name = args.get("endpoint", active_endpoint())
-    if name == "strata":
-        data = verify_strata(args)
+    if name in STRATA_ENDPOINTS:
+        data = verify_strata(dict(args,endpoint=name))
     else:
         data, key = lm_verify(name, args)
     if args.get("save"):
         with db() as c:
-            if name != "strata":
+            if name not in STRATA_ENDPOINTS:
                 c.execute("INSERT OR REPLACE INTO lm_endpoints(name,host,port,secret) VALUES(?,?,?,?)",
                           (name, data["host"], data["port"], protect(key) if key else ""))
             previous = c.execute("SELECT name FROM connection_choice WHERE id=1").fetchone()[0]
@@ -250,10 +298,28 @@ def verify(args):
     return dict(data, endpoint=name)
 
 
+def image_inputs(rows):
+    """Only trust explicit capabilities of the served instance, never a model name."""
+    result = {}
+    for row in rows:
+        arch = row.get("architecture")
+        modes = arch.get("input_modalities") if isinstance(arch, dict) else None
+        if isinstance(modes, list) and modes and isinstance(row.get("id"), str):
+            result[row["id"]] = "image" in modes
+    return result
+
+
 def verify_strata(args):
     global session_pair
-    old, secret, old_host, pair = config()
+    local = args.get("endpoint") == "strata-local"
+    if local:
+        old_host, old, secret = endpoint("strata-local")
+        pair = ""
+    else:
+        old, secret, old_host, pair = config()
     host, port = network.endpoint(args.get("host",old_host),args.get("port",old))
+    if local and host != "127.0.0.1":
+        raise ValueError("このPCの Strata は 127.0.0.1 に接続します。")
     key = args.get("key", "").strip()
     if not key and (port,host)!=(old,old_host):
         raise ValueError("接続先変更時はAPIキーを再入力してください。")
@@ -275,16 +341,21 @@ def verify_strata(args):
         contexts = {row["id"]: row["context_length"] for row in rows
                     if row.get("id") in models and type(row.get("context_length")) is int
                     and row["context_length"] > 0}
-        if args.get("save"):
+        if args.get("save") and local:
+            with db() as c:
+                c.execute("INSERT OR REPLACE INTO lm_endpoints(name,host,port,secret) VALUES('strata-local',?,?,?)",
+                          (host,port,protect(key)))
+        elif args.get("save"):
             with db() as c:
                 if (host,port)!=(old_host,old):session_pair=None
                 c.execute("UPDATE config SET port=?,secret=?,pair=CASE WHEN host=? AND port=? THEN pair ELSE '' END,host=? WHERE id=1", (port, protect(key),host,port,host))
         preferred = args.get("model")
-        return {"host":host,"paired":bool(pair and (host,port)==(old_host,old)),"port": port, "model": preferred if preferred in models else (models[0] if models else ""), "models": models, "contexts": contexts}
+        return {"imageInputs":image_inputs(rows),"host":host,"paired":bool(pair and (host,port)==(old_host,old)),"port": port, "model": preferred if preferred in models else (models[0] if models else ""), "models": models, "contexts": contexts}
     except (OSError, http.client.HTTPException) as exc:
-        if host == "127.0.0.1":
-            raise ValueError("このPCで Strata を起動し、「配信」の API ベース URL とモデルの準備状態を確認してください。") from exc
-        raise ValueError("モデル側のPCで Strata を起動し、「配信」のローカルネットワーク共有と他のデバイス用のアドレスを確認してください。") from exc
+        hint = ("このPCで Strata を起動し、「配信」の API ベース URL とモデルの準備状態を確認してください。"
+                if host == "127.0.0.1" else
+                "モデル側のPCで Strata を起動し、「配信」のローカルネットワーク共有と他のデバイス用のアドレスを確認してください。")
+        raise inventory_error(exc, client is not None, hint) from exc
     finally:
         if client is not None:
             client.close()
@@ -298,6 +369,13 @@ def save_switch(host,port,key,remember):
         if not changed.rowcount:
             raise ValueError("接続先が変更されました。もう一度登録してください。")
     session_pair=None if remember else (DATA,host,port,encrypted)
+
+
+def local_control(command="list"):
+    host, port, secret = endpoint("strata-local")
+    if active_endpoint() != "strata-local" or host != "127.0.0.1" or not secret:
+        raise ValueError("このPCのStrataに接続してください。")
+    return local_strata.control(port, command)
 
 
 def strata_control(command="list"):
@@ -350,12 +428,11 @@ def wait_model(check, timeout=25):
 
 
 def peer_models(probe):
-    # Only an explicit refusal on the unused API means we can skip it.
-    # Never turn timeouts, bad credentials or failed unloads into success.
+    # Only used for read-only probes of the OTHER server, never for unloads.
     try:
         return probe()
     except ValueError as exc:
-        if isinstance(exc.__cause__, ConnectionRefusedError):
+        if isinstance(exc, NoPeerInventory) or isinstance(exc.__cause__, ConnectionRefusedError):
             return None
         raise
 
@@ -365,7 +442,8 @@ def peer_strata():
         return strata_control()
     except ValueError:
         # The helper can still be running after Strata has exited.
-        if peer_models(lambda: verify_strata({"allowEmpty": True})) is None:
+        peer = peer_models(lambda: verify_strata({"allowEmpty": True}))
+        if peer is None or not peer["models"]:
             return None
         raise
 
@@ -385,7 +463,7 @@ def release_previous_local(args):
     name, target = "lm-local", args.get("model")
     host, port, _ = endpoint(name)
     if (args.get("exclusive") is not True or args.get("endpoint")!=name or
-            args.get("to") not in ("strata","lm-lan") or active_endpoint()!=args["to"] or
+            args.get("to") not in (*STRATA_ENDPOINTS,"lm-lan") or active_endpoint()!=args["to"] or
             host!="127.0.0.1" or (args.get("host"),args.get("port"))!=(host,port) or not target):
         raise ValueError("接続先またはモデルが変わりました。")
     local = {"host":host,"port":port}
@@ -414,15 +492,24 @@ def manage_models(args):
     if not model_lock.acquire(False):
         raise ValueError("モデルを操作中です。")
     try:
-        with LOCK:
-            if active or media.speech_lock.locked():
-                raise ValueError("処理が終わってから切り替えてください。")
         name, action = args["endpoint"], args["action"]
+        source = args.get("from", name)
+        # Haas warm-up and recognition share speech_lock. Permit only a read-only
+        # check of the currently selected LM, never a picker or confirmed action.
+        preflight = (name in ("lm-local","lm-lan") and source==name and action=="prepare"
+                     and not args.get("loadNow") and args.get("approved") is None and bool(args.get("model")))
+        with LOCK:
+            speech_busy = media.speech_lock.locked()
+            if active or (speech_busy and not preflight):
+                raise ValueError("処理が終わってから切り替えてください。")
         if action=="leave-local":
             return release_previous_local(args)
-        source = args.get("from", name)
+        local = name == "strata-local"
+        if "strata-local" in (name, source) and (source != name or action not in ("load", "unload")):
+            raise ValueError("このPCのStrataのモデル画面から操作してください。")
+        control = local_control if local else strata_control
         switching = source != name and action == "prepare"
-        lm = name != "strata"
+        lm = name not in STRATA_ENDPOINTS
         exclusive = args.get("exclusive") is True and action != "unload"
         host, port = network.endpoint(args.get("host",endpoint(name)[0]),args["port"])
         if source != active_endpoint() or (not switching and
@@ -433,6 +520,9 @@ def manage_models(args):
         if action in ("load","unload"):
             agent_loop.invalidate()
         strata_port, secret, strata_host, pair = config()
+        if local:
+            strata_port = port
+            verify_strata(dict(endpoint=name, allowEmpty=True))
         same = host==strata_host
         lm_name = name if lm else ("lm-local" if host=="127.0.0.1" else "lm-lan")
         if switching and (not exclusive or not pair or not same or
@@ -443,31 +533,42 @@ def manage_models(args):
         lm_args = {"host":host,"port":port,"model":target} if lm else {}
         if switching and lm:
             lm_args.update(key=args.get("key",""))
+        serving = []
         if switching and not lm:
-            verify_strata(dict(host=host,port=port,key=args.get("key","")))
+            serving = verify_strata(dict(host=host,port=port,key=args.get("key","")))["models"]
         # A normal send to an already resident LM does not acquire or release
         # a model. Strata updates report busy even with no resident model.
-        result = None
-        if (lm and exclusive and action=="prepare" and not switching
-                and not args.get("loadNow") and args.get("approved") is None and target):
-            result = lm_verify(name, lm_args, strict=True)
+        result = lm_verify(name, lm_args, strict=True) if lm else None
+        if preflight and (exclusive or speech_busy or media.speech_lock.locked()):
             current = result[0]
             if current["live"]==[target] and list(current["instances"].values())==[target]:
                 return {"done":True, "reuseInstance":next(iter(current["instances"]))}
+        # A cold start or conflicting inventory can lead to load/unload below.
+        if speech_busy or media.speech_lock.locked():
+            raise ValueError("処理が終わってから切り替えてください。")
         strata = None
         releases = []
-        if not lm or (exclusive and same and pair):
-            strata = peer_strata() if lm else strata_control()
+        if not lm:
+            try:
+                strata = control()
+            except ValueError:
+                # A paired helper isn't required to use an already served model.
+                # All actual loads/unloads still require a working helper.
+                if not switching or serving != [target]:
+                    raise
+        elif exclusive and same and pair:
+            strata = peer_strata()
         if strata is not None:
             for entry in list(managed):
-                if entry[:2]==("strata",host) and entry[3] not in strata.get("instances",{}).values():
+                if entry[:2]==("strata-local" if local else "strata",host) and entry[3] not in strata.get("instances",{}).values():
                     managed.discard(entry)
             if strata["busy"] or len(strata["live"])>1:
                 raise ValueError("Strata は処理中または複数起動中です。先に完了を確認してください。")
             if switching and not lm and not strata["live"] and target not in strata["models"]:
                 target = strata["models"][0] if len(strata["models"])==1 else None
                 if not target:
-                    raise ValueError("読み込み先を特定できません。自動解放をオフにして、Strata のモデルを選んでください。")
+                    # Open the destination picker before releasing any LM instance.
+                    return {"selectionRequired": True}
             if not lm and action=="load":
                 token = args.get("id",target)
                 if target not in strata["models"] or not (token==target or token.endswith("/"+target)):
@@ -479,16 +580,14 @@ def manage_models(args):
                     raise ValueError("Strata を動かすPCの Strata Model Switch を更新してください。")
                 if not lm and (mid != target or iid != args.get("instance")):
                     raise ValueError("Strata の読み込み状態が変わりました。")
-                releases.append(["strata",mid,iid])
-        elif exclusive and same and secret and not pair:
+                releases.append([name if local else "strata",mid,iid])
+        elif lm and exclusive and same and secret and not pair:
             peer = peer_models(lambda: verify_strata({"allowEmpty":True}))
             if peer and peer["models"]:
                 raise ValueError("Strata のモデルを解放するには補助アプリの登録が必要です。")
         with db() as c:
             known = c.execute("SELECT 1 FROM lm_endpoints WHERE name=? AND host=?",(lm_name,host)).fetchone()
-        if lm and result is None:
-            result = lm_verify(lm_name, lm_args, strict=True)
-        elif not lm and exclusive and known:
+        if not lm and exclusive and known:
             result = peer_models(lambda: lm_verify(lm_name, lm_args))
         if result is not None:
             info, key = result
@@ -515,21 +614,24 @@ def manage_models(args):
         if approved is not None and approved != releases:
             raise ValueError("読み込み状態が変わりました。一覧を更新してください。")
         if releases and approved is None and (action=="unload" or len(releases)>1 or
-                any((n,host,strata_port if n=="strata" else port,iid) not in managed for n,mid,iid in releases)):
+                any((n,host,strata_port if n in STRATA_ENDPOINTS else port,iid) not in managed for n,mid,iid in releases)):
             return {"confirm":releases}
         for n,mid,iid in releases:
-            if n=="strata":
-                if not strata_control("unload:"+iid).get("accepted"):
+            if n in STRATA_ENDPOINTS:
+                if not control("unload:"+iid).get("accepted"):
                     raise ValueError("Strata の解放を確認できません。")
                 def idle():
-                    state=strata_control()
+                    state=control()
                     return not state["live"] and not state["busy"]
                 wait_model(idle)
                 managed.discard((n,host,strata_port,iid))
             else:
                 unload_lm(n,lm_args,host,port,key,iid,mid)
-        if not lm and result is not None and lm_verify(lm_name,{})[0]["instances"]:
-            raise ValueError("LM Studio に使用中のモデルがあります。")
+        if not lm and result is not None:
+            # Keep the final check strict after requesting a release.
+            latest = lm_verify(lm_name,{}) if releases else peer_models(lambda: lm_verify(lm_name,{}))
+            if latest is not None and latest[0]["instances"]:
+                raise ValueError("LM Studio に使用中のモデルがあります。")
         if lm and (action=="load" or (action=="prepare" and (switching or args.get("loadNow") is True or args.get("options")) and target not in info["live"])):
             current = lm_verify(name,lm_args,strict=True)[0]
             if target in current["live"] or (exclusive and current["live"]):
@@ -537,20 +639,26 @@ def manage_models(args):
             iid = lm_post(host,port,key,"load",dict(model=target,echo_load_config=True,**options))
             wait_model(lambda: lm_verify(name,lm_args)[0]["instances"].get(iid)==target)
             managed.add((name,host,port,iid))
-        if switching and not lm and not strata["live"]:
-            if not strata_control("load:"+target).get("accepted"):
+        if switching and not lm and strata is not None and not strata["live"]:
+            request = strata_control("load:"+target)
+            if not request.get("accepted"):
                 raise ValueError("Strata の読み込みを開始できません。")
             def ready():
                 state = strata_control()
-                if not state["busy"] and target not in state["live"]:
-                    raise ValueError("Strata で読み込みに失敗しました。")
-                return not state["busy"] and target in state["live"]
+                if request.get("operationId") and state.get("operationId")==request["operationId"]:
+                    if state.get("operation")=="failed":
+                        raise ValueError("Strata で読み込みに失敗しました。")
+                    if state.get("operation")=="running":
+                        return False
+                if state["busy"] or target not in state["live"]:
+                    return False
+                return target in verify_strata(dict(host=host,port=strata_port,key=args.get("key",""),allowEmpty=True))["models"]
             wait_model(ready,330)
             instance = strata_control().get("instances",{}).get(target)
             if instance:
                 managed.add((name,host,strata_port,instance))
         if not lm and action=="load":
-            return strata_control("load:"+token)
+            return control("load:"+token)
         return {"done":True}
     finally:
         model_lock.release()
@@ -572,17 +680,86 @@ def picture(c, digest):
     return row[0]
 
 
+VISION_OFF = "Strataの配信モデルで画像読み取りがオフです。「モデル」→「モデルの読み込み・設定」で「画像を読み取る」をオンにして再読み込みしてください。"
+
+
+def vision_image(conn, item):
+    # Temporary generated pictures stay out of the history database. Never fetch URLs.
+    if "screen" in item:
+        from PIL import Image
+        data = item["screen"]
+        prefix = "data:image/webp;base64,"
+        if not isinstance(data, str) or len(data)>16000000 or not data.startswith(prefix):
+            raise ValueError("共有画像を確認してください。")
+        raw = base64.b64decode(data[len(prefix):], validate=True)
+        with Image.open(io.BytesIO(raw), formats=["WEBP"]) as image, io.BytesIO() as out:
+            if max(image.size)>1920 or image.is_animated:
+                raise ValueError("画面を縮小して共有してください。")
+            image.convert("RGB").save(out,format="JPEG",quality=95,subsampling=0)
+            return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    if item.get("digest"):
+        url = picture(conn, item["digest"])
+    else:
+        url = item.get("temporary", "")
+        if not isinstance(url, str) or not url.startswith("data:image/webp;base64,"):
+            raise ValueError("画像を確認できません。もう一度添付してください。")
+    if url.startswith("data:image/webp;base64,"):
+        with art_engine.unpack(url) as image, io.BytesIO() as out:
+            image.save(out, format="JPEG", quality=94)
+            return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    return url
+
+
 def with_images(messages):
     with db() as c:
         for msg in messages:
             images = msg.pop("images", [])
             if images:
                 msg["content"] = [{"type": "text", "text": msg["content"]}] + [
-                    {"type": "image_url", "image_url": {"url": picture(c, item["digest"])}}
+                    {"type": "image_url", "image_url": {"url": vision_image(c, item)}}
                     for item in images]
 
 
+class ReplyBoundary:
+    """Filter an orphan closing marker in short LFM replies, including split tokens."""
+    marker='</think>'
+    def __init__(self):
+        self.head=self.pending=''
+        self.tail=None
+        self.done=False
+
+    def push(self,piece='',final=False):
+        if self.done:return piece
+        if self.tail is not None:
+            self.tail+=piece
+            if not final and len(self.tail)<=512:return ''
+            self.done=True
+            return self.finish()
+        data=self.pending+piece
+        self.pending=''
+        lead,sep,rest=data.partition(self.marker)
+        if not final and not sep:
+            for n in range(min(len(data),len(self.marker)-1),0,-1):
+                if data.endswith(self.marker[:n]):
+                    lead,self.pending=data[:-n],data[-n:]
+                    break
+        self.head+=lead
+        if any(token in self.head for token in ('<think>',chr(96),'「</','</code>')) or len(self.head)>512:
+            self.done=True
+            return data
+        if sep:
+            self.tail=rest
+            if final:return lead+self.finish()
+        return lead
+
+    def finish(self):
+        a,b=self.head.strip(),self.tail.strip()
+        if a and (b==a or a.endswith(('。','！','？','!','?')) and b.startswith(a)):return b[len(a):]
+        return self.tail
+
+
 def generate(args, emit):
+    memory_task.cancel()
     job = args["job"]
     cancel = agent_loop.Control()
     with LOCK:
@@ -590,6 +767,9 @@ def generate(args, emit):
             raise ValueError("別の回答を生成中です。完了後にもう一度お試しください。")
         active[job] = cancel
     client = research = usage = None
+    shared = "shareTarget" in args
+    if shared:
+        args = dict(args, web=None, agent={}, recall=None, imageDetail="off")
     spec = args.get("agent") or {}
     loop = isinstance(spec, dict) and spec.get("enabled") is True
     if loop and spec.get("hold") is True:
@@ -604,13 +784,20 @@ def generate(args, emit):
         name = active_endpoint()
         if args.get("endpoint", name) != name:
             raise ValueError("接続先が変わりました。画面を開き直してください。")
-        lm = name != "strata"
+        lm = name not in STRATA_ENDPOINTS
         # Inventory is read-only. A slow LAN probe must not keep an interrupted
         # investigation in the single active slot while the user asks again.
         def inventory():
             request={"model":args.get("model")}
-            return lm_verify(name,request,strict=True) if lm else (verify_strata(request),None)
-        selected, key = cancel.run(inventory) if loop else inventory()
+            return lm_verify(name,request,strict=True) if lm else (verify_strata(dict(request,endpoint=name)),None)
+        selected, key = cancel.run(inventory) if loop or shared else inventory()
+        if shared:
+            if args["shareTarget"] != [name,selected["host"],selected["port"],selected["model"]]:
+                raise ValueError("共有先が変わりました。共有をやり直してください。")
+            if lm and selected["model"] not in selected["live"]:
+                raise ValueError("先に LM Studio でモデルを読み込んでください。")
+            if lm and selected.get("vision",{}).get(selected["model"]) is False and args["messages"][-1].get("images"):
+                raise ValueError("文字専用のモデルです。Edge 本文を使うか、画像対応モデルに変更してください。")
         if lm:
             selected["endpoint"] = name
             reuse = args.get("reuseInstance")
@@ -624,6 +811,12 @@ def generate(args, emit):
         if cancel.is_set():
             return
         body = {k: args[k] for k in ("messages", "temperature", "top_p", "max_tokens", "reasoning_effort")}
+        if not lm and selected.get("imageInputs", {}).get(selected["model"]) is False:
+            if body["messages"][-1].get("images"):
+                raise ValueError(VISION_OFF)
+            # Old attachments must not prevent subsequent text-only questions.
+            for m in body["messages"]:
+                m.pop("images", None)
         top_k = args.get("top_k", 0)
         if type(top_k) is not int or not 0 <= top_k <= (10000 if lm else 64):
             raise ValueError("Top K の値を確認してください。")
@@ -651,7 +844,9 @@ def generate(args, emit):
                 body["reasoning_effort"] = "medium"
             body["ttl"] = 300
         else:
-            port, secret, host, _ = config()
+            host, port, secret = endpoint(name)
+            if shared and (host,port)!=(selected['host'],selected['port']):
+                raise ValueError("共有先が変わりました。共有をやり直してください。")
             key = protect(secret, True) if secret else ""
 
         def open_model(deadline=None):
@@ -672,8 +867,10 @@ def generate(args, emit):
                 conn.close()
                 raise
 
-        def decide(messages, tools, deadline, *, review=False):
+        def decide(messages, tools, deadline, *, review=False, reading=False):
             request = dict(model=inference_id, stream=False, messages=messages, temperature=.1, max_tokens=192)
+            if reading:
+                request.update(temperature=0, max_tokens=384)
             if "reasoning_effort" in body:
                 request["reasoning_effort"]="none"
             if review:
@@ -721,26 +918,78 @@ def generate(args, emit):
         if research:
             research.progress("answer","回答を作成中")
         citations=agent_loop.Citations(research.info["sources"]) if research and research.info else None
-        client, headers = open_model()
         visual = bool(url_images) or any(m.get("images") for m in body["messages"])
         with_images(body["messages"])
+        original_content = None
+        last_message = body['messages'][-1]
+        if lm and not (url_images or query or loop) and isinstance(last_message['content'], list):
+            deadline=time.monotonic()+45
+            def read_image(url, prompt):
+                cancel.check(deadline,True)
+                msg=[dict(role='user',content=[dict(type='text',text=prompt),dict(type='image_url',image_url=dict(url=url))])]
+                choice=decide(msg,None,deadline,reading=True)['choices'][0]
+                result=choice['message']['content']
+                if choice.get('finish_reason')=='length' or not isinstance(result,str) or not result.strip():
+                    raise ValueError('partial')
+                return result.strip()
+            try:
+                # Don't persist extracted text or change the caller's prompt.
+                parts = [part.copy() for part in last_message['content']]
+                if vision_detail.enrich(parts,args.get('imageDetail','auto'),
+                                        read_image,lambda label:emit(dict(imageProgress=label))):
+                    original_content = last_message['content']
+                    body['messages'] = [*body['messages'][:-1], dict(last_message,content=parts)]
+            except (ValueError,KeyError,IndexError,TypeError,OSError,ImportError,http.client.HTTPException,
+                    agent_loop.Expired,agent_loop.ProtocolError):
+                cancel.check()
+                emit(dict(imageProgress='原画像で確認中'))
         if url_images:
             last = body["messages"][-1]
             if isinstance(last["content"], str):
                 last["content"] = [{"type": "text", "text": last["content"]}]
             last["content"][1:1] = [{"type": "image_url", "image_url": {"url": url}} for url in url_images]
+        original_messages=body['messages']
+        used=recall.lookup(DATA,args.get('recall'),name,selected['model'],context=context) if not visual and not shared else []
+        applied=recall.attach(body,used,context)
         body.update(model=inference_id, stream=True, stream_options={"include_usage": True})
-        cancel.check(None,True)
-        client.request("POST", "/v1/chat/completions", json.dumps(body, ensure_ascii=False).encode(), headers)
-        response = client.getresponse()
+        if visual and name == "strata-local":
+            emit(dict(imageProgress="このPCのStrataで画像を確認中", localVision=True))
+        while True:
+            client, headers = open_model()
+            cancel.check(None,True)
+            client.request("POST", "/v1/chat/completions", json.dumps(body, ensure_ascii=False).encode(), headers)
+            response = client.getresponse()
+            if applied and response.status in (400,413,422):
+                cancel.forget(client.sock)
+                client.close()
+                body['messages']=original_messages
+                applied=False
+                continue
+            if applied and response.status==200:
+                emit(dict(memoryIds=[x['id'] for x in used],memoryRefs={x['id']:x['revision'] for x in used}))
+            if not original_content or response.status not in (400,413,422):
+                break
+            # Added notes may push a nearly full conversation beyond the context limit.
+            cancel.forget(client.sock)
+            client.close()
+            body['messages'][-1]['content'] = original_content
+            original_content = None
+            emit(dict(imageProgress='原画像で再確認中'))
         if lm and response.status != 200:
             if visual and response.status in (400, 415, 422):
                 raise ValueError("LM Studioで画像の処理に失敗しました。画像対応モデルと画像入力設定を確認してください。")
             raise ValueError(lm_error(response.status))
         if visual and response.status in (400, 413, 415, 422, 500, 502, 503):
+            detail = response.read(4096).lower()
+            if b"without the vision encoder" in detail or b"cannot read images" in detail:
+                raise ValueError(VISION_OFF)
+            if response.status == 413 or b"context length" in detail or b"context size" in detail:
+                raise ValueError("画像または会話が長すぎます。画像を小さくするか、新しいチャットで試してください。")
             raise ValueError(f"画像を含む会話を処理できません。StrataのVision設定、画像サイズ、会話の長さを確認してください。(HTTP {response.status})")
         if response.status != 200:
             raise ValueError(error_status(response.status))
+        boundary=ReplyBoundary() if (lm and inference_id.lower().startswith('lfm3')
+            and not citations and not visual and '</think>' not in str(original_messages[-1]['content'])) else None
         finished = wrote = exhausted = False
         for line in response:
             if cancel.is_set():
@@ -767,10 +1016,15 @@ def generate(args, emit):
             piece = delta.get("content")
             wrote |= bool(piece and piece.strip())
             exhausted |= choice.get('finish_reason')=='length'
+            if boundary and piece:
+                piece=boundary.push(piece)
             if citations and piece:
                 piece=citations.push(piece)
             emit({"text": piece, "thinking": delta.get("reasoning_content") or delta.get("reasoning"),
                   "usage": obj.get("usage"), "reason": choice.get("finish_reason")})
+        if boundary:
+            tail=boundary.push(final=True)
+            if tail:emit(dict(text=tail))
         if not finished and not cancel.is_set():
             raise ValueError("受信が途中で切れました。再生成してください。")
         if (lm and research and research.info and research.info['sources'] and exhausted
@@ -799,7 +1053,7 @@ def generate(args, emit):
     except (OSError, http.client.HTTPException) as exc:
         if cancel.is_set():
             return
-        if name != "strata":
+        if name not in STRATA_ENDPOINTS:
             raise ValueError(lm_hint(name)) from exc
         raise
     finally:
@@ -819,6 +1073,142 @@ def generate(args, emit):
                 pass
 
 
+def make_art(args, emit, song=False):
+    memory_task.cancel()
+    control = agent_loop.Control()
+    job = args['job']
+    with LOCK:
+        if active or model_lock.locked():
+            raise ValueError("処理中です。完了後にもう一度お試しください。")
+        active[job] = control
+
+    def translate(system, user):
+        name, model = args["endpoint"], args["model"]
+        lm = name not in STRATA_ENDPOINTS
+        def inventory():
+            control.check()
+            if name != active_endpoint():
+                raise ValueError("接続先が変更されました。もう一度生成してください。")
+            data, key = lm_verify(name, {"model":model}, strict=True) if lm else (verify_strata({"model":model,"endpoint":name}), None)
+            if not model or data["model"] != model or (data["host"], data["port"]) != (args["host"], args["port"]):
+                raise ValueError("モデルか接続先が変わりました。再確認してください。")
+            return data, key
+
+        data, key = inventory()
+        picks=recall.lookup(DATA,args.get('recall'),name,model,'song' if song else 'art')
+        if picks:user=recall.note(picks)+user
+        host, port = data["host"], data["port"]
+        reference = args.get("referenceImage") if not song and args.get("scene") else None
+        if reference:
+            if not lm and data.get("imageInputs", {}).get(model) is False:
+                raise ValueError(VISION_OFF)
+            if not isinstance(reference, dict):
+                raise ValueError("参考画像を確認できません。添付し直してください。")
+            with db() as c:
+                url = reference.get("temporary", "")
+                if not reference.get("digest") and isinstance(url,str) and url.startswith("data:image/jpeg;base64,"):
+                    validate_picture(url)
+                else:
+                    url = vision_image(c, reference)
+            user = [{"type":"text","text":user}, {"type":"image_url","image_url":{"url":url}}]
+        if lm:
+            ids = [i for i, m in data["instances"].items() if m == model]
+            if not ids:
+                raise ValueError("LM Studioでモデルを読み込んでください。")
+            iid = model if model in ids else ids[0]
+            if reference or song:
+                body = dict(model=iid, temperature=0, stream=False, max_tokens=240,
+                            messages=[dict(role="system",content=system),dict(role="user",content=user)])
+                if "off" in data["reasoning"][model]:
+                    body["reasoning_effort"] = "none"
+                path = "/v1/chat/completions"
+            else:
+                body = dict(model=iid, system_prompt=system, input=user, temperature=0,
+                            max_output_tokens=240, store=False, stream=False)
+                if "off" in data["reasoning"][model]:
+                    body["reasoning"] = "off"
+                path = "/api/v1/chat"
+            client, headers = lm_connect(host, port, key)
+            client.connect()
+        else:
+            iid = model
+            body = dict(model=model, temperature=0, stream=False, max_tokens=240, reasoning_effort="none",
+                        messages=[dict(role="system",content=system),dict(role="user",content=user)])
+            path = "/v1/chat/completions"
+            client, headers = connect(host, port, protect(endpoint(name)[2], True), 8)
+        sock = client.sock
+        try:
+            control.track(sock)
+            sock.settimeout(120)
+            if song:
+                body.update(temperature=.82, max_tokens=900)
+                body['response_format'] = singing.response_format(args.get('seconds',10))
+            client.request("POST", path, json.dumps(body, ensure_ascii=False).encode(), headers)
+            response = client.getresponse()
+            if song and response.status in (400,422):
+                # Some local model providers do not implement JSON Schema.
+                response.close()
+                control.forget(sock)
+                client.close()
+                control.check()
+                if lm:
+                    client, headers = lm_connect(host, port, key)
+                    client.connect()
+                else:
+                    client, headers = connect(host, port, protect(endpoint(name)[2], True), 8)
+                sock = client.sock
+                control.track(sock)
+                sock.settimeout(120)
+                body.pop('response_format')
+                client.request("POST", path, json.dumps(body, ensure_ascii=False).encode(), headers)
+                response = client.getresponse()
+            if response.status != 200:
+                if song:
+                    raise ValueError(f"作詞・作曲に失敗しました（HTTP {response.status}）。")
+                if reference:
+                    raise ValueError(f"参考画像を読み取れませんでした（HTTP {response.status}）。画像対応モデルと画像入力設定を確認してください。")
+                raise ValueError(f"英文変換に失敗しました（HTTP {response.status}）。モデルを確認してください。")
+            result = json.loads(response.read(4000000))
+        finally:
+            control.forget(sock)
+            client.close()
+        after, _ = inventory()
+        actual = result.get("model_instance_id") or result.get("model")
+        if (actual and actual not in (model, iid)) or (lm and after["instances"].get(iid) != model):
+            raise ValueError("処理中にモデルが変わったため、生成を中止しました。")
+        if lm and not reference and not song:
+            raw = " ".join(x["content"] for x in result["output"] if x["type"] == "message")
+        else:
+            raw = result["choices"][0]["message"]["content"]
+        if not isinstance(raw, str):
+            raise ValueError("モデルの出力を取得できません。モデルと入力を確認してください。")
+        return raw, iid, actual
+
+    try:
+        if song:
+            import singing
+            return singing.generate(args, emit, control, translate, DATA)
+        art_engine.generate(args, emit, control, translate)
+    except agent_loop.Cancelled:
+        return
+    except (OSError, http.client.HTTPException, KeyError, IndexError, json.JSONDecodeError) as exc:
+        if not control.is_set():
+            if song:
+                raise ValueError("作曲に失敗しました。接続先とCPU音声環境を確認してください。") from exc
+            raise ValueError("画像生成に失敗しました。接続と画像エンジンを確認してください。") from exc
+    finally:
+        with LOCK:
+            active.pop(job, None)
+        control.finished.set()
+
+
+def validate_picture(url):
+    if url.startswith("data:image/webp;base64,"):
+        art_engine.unpack(url)
+    elif not url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")):
+        raise ValueError("画像の形式に対応していません。")
+
+
 def resources():
     # Windows MEMORYSTATUSEX, in bytes. No GPU runtime is loaded by the chat process.
     info = (ct.c_ulonglong * 8)()
@@ -827,11 +1217,12 @@ def resources():
     if ct.windll.kernel32.GlobalMemoryStatusEx(ct.byref(info)):
         data.update(ram=info[1] >> 20, available=info[2] >> 20)
     try:
-        result = subprocess.run(["nvidia-smi.exe", "--query-gpu=memory.total,memory.free",
+        result = subprocess.run(["nvidia-smi.exe", "--query-gpu=memory.total,memory.free,utilization.gpu",
                                  "--format=csv,noheader,nounits"], capture_output=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW, timeout=3, check=True)
-        total, free = map(int, result.stdout.splitlines()[0].split(b","))
-        data.update(vram=total, free=free)
+        fields = result.stdout.splitlines()[0].split(b",")
+        data.update(vram=int(fields[0]), free=int(fields[1]))
+        if len(fields)>2:data['gpuUsage']=int(fields[2])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         pass
     return data
@@ -855,6 +1246,12 @@ def restore_history(data):
                 for key in ("model", "thinking", "stats", "note", "voicePersona"):
                     if isinstance(m.get(key), str):
                         msg[key] = m[key]
+                if m.get("stamp") in art_storage.STAMPS and m["role"] == "assistant":
+                    msg["stamp"] = m["stamp"]
+                if m.get("artRequest") is True:
+                    msg["artRequest"] = True
+                if m["role"] == "assistant" and isinstance(m.get("art"), dict):
+                    msg["art"] = {k:v for k,v in m["art"].items() if type(v) in (str,int,float,bool)}
                 if isinstance(m.get("web"), dict):
                     web = m["web"]
                     msg["web"] = dict(provider=str(web.get("provider", "")), time=str(web.get("time", "")),
@@ -864,10 +1261,13 @@ def restore_history(data):
                 for item in m.get("images", []):
                     digest = item["digest"]
                     url = data["pictures"][digest]
-                    if not url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")) or hashlib.sha256(url.encode()).hexdigest() != digest:
+                    validate_picture(url)
+                    if hashlib.sha256(url.encode()).hexdigest() != digest:
                         raise ValueError("添付画像が破損しています。")
                     c.execute("INSERT OR IGNORE INTO pictures VALUES(?,?)", (digest, url))
                     msg.setdefault("images", []).append(dict(id=str(uuid.uuid4()), digest=digest, name=str(item.get("name","画像"))))
+                for imported in msg.get("images", []):
+                    art_storage.register(c, msg, imported, True)
                 chat["messages"].append(msg)
             c.execute("INSERT INTO chats VALUES(?,?,?)", (chat["id"], time.time_ns(), json.dumps(chat,ensure_ascii=False)))
             restored.append(chat)
@@ -875,7 +1275,38 @@ def restore_history(data):
 
 
 def dispatch(route, args):
+    if route == "/edge-page":
+        import edge_receive
+        return edge_receive.receive(args)
+    if route == "/eco":
+        try:return eco.service.dispatch(DATA,args,getattr(window,'alert_eco',None))
+        except OSError as exc:raise ValueError('登録フォルダーとファイルの状態を確認してください。') from exc
+    if route == "/memory":return recall.dispatch(DATA,args)
+    if route == "/eco-aside":return memory_task.aside(sys.modules[__name__],args)
+    if route == "/eco-aside-stop":
+        if args.get("ticket"):memory_task.cancel(args["ticket"])
+        return {}
+    if route == "/memory-assist":return memory_task.classify(sys.modules[__name__],args)
+    if route == "/memory-stop":
+        memory_task.cancel()
+        return {}
     global session_pair
+    if route == "/art-loras":
+        return art_engine.lora_list(args.get("open") is True)
+    if route == "/art-folder":
+        try:
+            return art_engine.browse(args.get("folder", ""))
+        except Exception as exc:
+            raise ValueError("フォルダーを開けません。保存先のパスを入力してください。") from exc
+    if route == "/art-export":
+        with db() as c:
+            url = picture(c, args["digest"]) if args.get("digest") else args.get("url", "")
+            result = art_engine.export(url, args)
+            art_storage.track(c, args, result["path"])
+            return result
+    if route == "/art-purge":
+        with db() as c:
+            return {"expired": art_storage.purge(c)}
     if route in ("/voice-export","/voice-import","/voice-cache"):
         return voice_bank.handle(route,args)
     if route == "/resources":
@@ -918,6 +1349,8 @@ def dispatch(route, args):
         key = switch_client.register(host,args.get("number"),remember)
         save_switch(host,port,key,remember)
         return {"paired":True}
+    if route == "/local-strata-list":
+        return local_control()
     if route.startswith("/switch-"):
         if active_endpoint() != "strata":
             raise ValueError("Strataに接続してから操作してください。")
@@ -955,6 +1388,9 @@ def dispatch(route, args):
     if route == "/exit" and window:
         window.exit()
         return {}
+    if route == "/meguru":
+        import meguru
+        return meguru.dispatch(args)
     if route == "/tts-status":
         return local_tts.status()
     if route == "/tts-choice":
@@ -989,20 +1425,22 @@ def dispatch(route, args):
         host, port, secret = endpoint(name)
         pair = config()[3]
         with db() as c:
-            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarSizes=[window.prefs.get(k) for k in ("petSize","fullPetSize")] if window else [],autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name!="strata" or bool(secret), agentLoop=True, web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
+            art_storage.purge(c)
+            return dict(asrInstalled=[k for k in components.ASR if components.ready(k)],miuReady=bool(voice_bank.miu_reference()),avatarSizes=[window.prefs.get(k) for k in ("petSize","fullPetSize")] if window else [],autoLaunch=desktop.login_state() if window else None, tts=local_tts.available(), voiceEngines=True, autoOutput=True, paired=bool(pair), desktop=WINDOW_TITLE if window else None, endpoint=name, profiles=profiles(), host=host, port=port, saved=name not in STRATA_ENDPOINTS or bool(secret), agentLoop=True, web=True, webCombined=True, inlineUrls=True, chats=[json.loads(row[0]) for row in c.execute("SELECT data FROM chats ORDER BY updated DESC")])
     if route == "/save":
         chat = args["chat"]
         refs = {}
         with db() as c:
             for m in chat["messages"]:
+                art_storage.prepare(m)
                 for item in m.get("images", []):
                     url = item.pop("url", None)
                     if url:
-                        if not url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")):
-                            raise ValueError("画像の形式に対応していません。")
+                        validate_picture(url)
                         digest = hashlib.sha256(url.encode()).hexdigest()
                         refs[item["id"]] = item["digest"] = digest
                         c.execute("INSERT OR IGNORE INTO pictures VALUES(?,?)", (digest, url))
+                    art_storage.register(c, m, item, bool(url))
             c.execute("INSERT OR REPLACE INTO chats VALUES(?,?,?)", (chat["id"], time.time_ns(), json.dumps(chat, ensure_ascii=False)))
         return {"refs": refs}
     elif route == "/image":
@@ -1017,6 +1455,7 @@ def dispatch(route, args):
             c.execute("""DELETE FROM pictures WHERE digest NOT IN
                       (SELECT json_extract(i.value,'$.digest') FROM chats,
                        json_each(chats.data,'$.messages') m, json_each(m.value,'$.images') i)""")
+        recall.dispatch(DATA,dict(action='cleanup',deleted=ids))
     elif route == "/verify":
         return verify(args)
     elif route == "/forget":
@@ -1057,12 +1496,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
 
     def do_GET(self):
-        files = {"/avatar-actions.png":("avatar-actions.png","image/png"), "/companion.js":("companion.js","application/javascript"), "/miu.mp3":("voices/miu.mp3","audio/mpeg"), "/avatar-full.png":("avatar-full.png","image/png"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/setup.js": ("setup.js","application/javascript"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
+        files = {"/setup.js":("setup.js","application/javascript"),"/miu.mp3":("voices/miu.mp3","audio/mpeg"),"/share.js":("share.js","application/javascript"), "/share.css":("share.css","text/css"), "/proactive.js":("proactive.js","application/javascript"),"/eco.js":("eco.js","application/javascript"),"/focus.js":("focus.js","application/javascript"),"/memory.js":("memory.js","application/javascript"),"/sing.js": ("sing.js","application/javascript"), "/art.js": ("art.js","application/javascript"), "/avatar-actions.png":("avatar-actions.png","image/png"), "/avatar-full.png":("avatar-full.png","image/png"), "/avatar-gestures.png":("avatar-gestures.png","image/png"), "/reference.js":("reference.js","application/javascript"), "/studio.js":("studio.js","application/javascript"), "/studio.css":("studio.css","text/css"), "/avatar.png":("avatar.png","image/png"), "/acting.js": ("acting.js", "application/javascript"), "/extras.js": ("extras.js", "application/javascript"), "/characters.js": ("characters.js", "application/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"),
+                 "/companion.js": ("companion.js", "application/javascript"),
+                 "/speech_level.js": ("speech_level.js", "application/javascript"),
                  "/topic.js": ("topic.js", "application/javascript"),
                  "/media.js": ("media.js", "application/javascript"),
+                 "/meguru.js": ("meguru.js", "application/javascript"),
+                 "/meguru_guide.js": ("meguru_guide.js", "application/javascript"),
                  "/voice_talk.js": ("voice_talk.js", "application/javascript"),
                  "/voice_mic.js": ("voice_mic.js", "application/javascript"),
                  "/style.css": ("style.css", "text/css"), "/logo.svg": ("logo.svg", "image/svg+xml")}
+        files.update({f"/stamps/{key}.webp": (f"docs/images/stamps/{key}.webp", "image/webp")
+                      for key in art_storage.STAMPS})
         if not self.valid() or self.path not in files:
             return self.send_error(404)
         file, mime = files[self.path]
@@ -1103,7 +1548,14 @@ class Handler(BaseHTTPRequestHandler):
                                         keywords, self.headers.get("X-Voice-Turn") == "1"))
                 return
             args = json.loads(raw)
-            if self.path == "/chat":
+            if self.path == "/sing":
+                make_art(args, self.emit, song=True)
+            elif self.path == "/songs":
+                import singing
+                self.emit(singing.library(DATA,args))
+            elif self.path == "/art":
+                make_art(args, self.emit)
+            elif self.path == "/chat":
                 generate(args, self.emit)
             elif self.path == "/tts":
                 if components.busy():raise ValueError("音声機能をセットアップ中です。")
@@ -1163,10 +1615,11 @@ def launch():
         window.start(open_window)
         server.timeout = 0.5
         try:
-            with server:
+            with server, read_session(DATA):
                 while not window.quitting.is_set() and (window.hidden or window.hwnd or components.busy() or active or media.speech_lock.locked() or local_tts.speaking() or time.monotonic() - last_seen < 180):
                     server.handle_request()
         finally:
+            eco.service.close()
             window.remove()
             for job in list(active):
                 stop(job)

@@ -1,0 +1,31 @@
+#openShare,#shareBar button,#shareView button{white-space:nowrap;font-size:13px;padding:5px 9px}
+#openShare,#shareLabel,#shareDest,#shareInfo{color:var(--accent)}
+#openShare:hover,#shareBar{background:var(--tint)}
+#shareBar{border:1px solid var(--line);border-radius:14px;padding:6px 10px;margin-bottom:6px}
+.shareLine,.shareOptions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#shareLabel,#shareStatus,#shareInfo,#shareDest,#shareLog{overflow-wrap:anywhere}
+#shareStatus,#shareInfo{font-size:12px;flex:1;min-width:70px}
+#shareEntry{margin:4px 0}
+#shareQuestion{flex:1;min-width:60px}
+#shareEnd,#shareHint,#watchError{color:var(--danger)}
+#shareView{flex:none;width:min(94%,820px);margin:14px auto}
+#shareView .shareLine{justify-content:center;margin:6px 0 16px}
+#shareSource{background:var(--side);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#shareCanvas{display:block;max-width:100%;max-height:38vh;margin:auto;cursor:crosshair;touch-action:none}
+#sharePage{margin:0;padding:14px;max-height:32vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#shareLog>div{padding:9px 14px;white-space:pre-wrap}
+#shareLog .question{margin-left:auto;max-width:88%;width:fit-content;background:var(--user);border-radius:14px 14px 2px 14px}
+#shareDialog,#watchDialog{width:min(92vw,540px);max-height:90vh;overflow:auto;padding:22px;background:var(--card);color:var(--ink)}
+:is(#shareDialog,#watchDialog) h2{margin:0 0 8px}
+:is(#shareDialog,#watchDialog) p,.shareOptions small{font-size:13px;color:var(--dim)}
+#shareDialog .shareLine,.shareOptions{margin:16px 0;gap:10px}
+.shareOptions button{display:grid;flex:1 1 126px;text-align:left;color:var(--accent);border:1px solid var(--line);padding:10px;background:var(--side)}
+.shareOptions button:hover{border-color:var(--accent)}
+.shareOptions small{font-size:12px;white-space:normal}
+#watchWord{max-width:100%;margin:8px 0}
+body.sharing :is(#welcome,#messages,#chatLoading,#prompt,#openShare,#mic,#openSong,#attach,#web,#webLoop,#composeActions,#talkUrlHint,#focusRow,#talkEntry .artSplit,#bottom,#count){display:none!important}
+body.sharing:has(#talkEntry:not([hidden])) #shareEntry{display:none}
+body.sharing #talkEntry{grid-template-columns:minmax(0,1fr) auto auto}
+body.sharing #compose{padding-block:6px}
+#shareCanvas[hidden],#sharePage[hidden],#shareBar[hidden],#shareView[hidden],#shareConfirm[hidden],#shareReset[hidden],#shareRefresh[hidden],#shareWatch[hidden]{display:none}
+@media(max-height:650px){#shareCanvas,#sharePage{max-height:24vh}#shareBar{padding:3px 6px}}

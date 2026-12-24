@@ -130,5 +130,79 @@
       "size": 928,
       "sha": "f099107fde98d0c2d77a759f0f0212ae941ae2c55251be1f95147e0d0a9dc877"
     }
+  ],
+  "meguru": [
+    {
+      "file": "config.json",
+      "size": 180,
+      "sha": "5cb74279067a6af192190bebfe1335882f9f02e2e50f83616310e4e18b8a47e9",
+      "url": "https://huggingface.co/alfredplpl/Meguru-30M-onnx/resolve/ec7527d3a19937965fff8f9046faa4cfd6053c2b/config.json"
+    },
+    {
+      "file": "tokenizer.json",
+      "size": 1699314,
+      "sha": "df690edf37fdf0e26e161b2c745e3e13f7caec33796a10436b162b3a7f56152a",
+      "url": "https://huggingface.co/alfredplpl/Meguru-30M-onnx/resolve/ec7527d3a19937965fff8f9046faa4cfd6053c2b/tokenizer.json"
+    },
+    {
+      "file": "model.int8.onnx",
+      "size": 40834114,
+      "sha": "6f6b4225b25808be6853ebf06eb0c47add7bba045a2df5ac05bba80a6818c193",
+      "url": "https://huggingface.co/alfredplpl/Meguru-30M-onnx/resolve/ec7527d3a19937965fff8f9046faa4cfd6053c2b/model.int8.onnx"
+    }
+  ],
+  "anima": [
+    {
+      "file": "q4.gguf",
+      "url": "https://huggingface.co/EternalDragon/Anima-Turbo-V1.2b-GGUF/resolve/c292972999aa9017a626f6429193917079bd31af/anima-turbo-v1.2b-Q4_K_M.gguf",
+      "size": 1623867776,
+      "sha": "0d69441c29840ca3a4aa5392538b6d62bd87ef1a05671cfba3b806d322576725"
+    },
+    {
+      "file": "te.gguf",
+      "url": "https://huggingface.co/mradermacher/Qwen3-0.6B-Base-GGUF/resolve/b8b11a6dbbb14c739e25018f3f77abac860c28f4/Qwen3-0.6B-Base.Q2_K.gguf",
+      "size": 296238272,
+      "sha": "629447b2284e62ed8704e71d8b69e8b853726f391ed5b4831c91fe4ceb890eb0"
+    },
+    {
+      "file": "taew2_1.safetensors",
+      "url": "https://raw.githubusercontent.com/madebyollin/taehv/9055eee0391548d1787938d040a161cbe396bf98/safetensors/taew2_1.safetensors",
+      "size": 22642902,
+      "sha": "04766eac0221b5390b985ae3fdcca652cbb4b1e8b82b28ea7ff89dfad1b1a93f"
+    },
+    {
+      "file": "tag_files/tags_merged_dedup.csv",
+      "url": "https://raw.githubusercontent.com/ukr8b3g-cmyk/TagComplete-Neo-Multi-CSV/e8a158755245e4662a15c0f08286b71fca1432f7/tags/tag_files/tags_merged_dedup.csv",
+      "size": 14912168,
+      "sha": "460102bf408d5a052aed05126738fad098d2ca3239e1a54fb25d6c497c540edf"
+    },
+    {
+      "file": "translation_files/merged_translations_dedup.csv",
+      "url": "https://raw.githubusercontent.com/ukr8b3g-cmyk/TagComplete-Neo-Multi-CSV/e8a158755245e4662a15c0f08286b71fca1432f7/tags/translation_files/merged_translations_dedup.csv",
+      "size": 5629668,
+      "sha": "d6eaec059ea249d5202ab5d5340a1ba3d370c31a44012113cfb8cd0c15be8c11"
+    }
+  ],
+  "art_cpu": [
+    {
+      "file": "cpu.zip",
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1278-f5917dd/sd-master-f5917dd-bin-win-cpu-x64.zip",
+      "size": 20719875,
+      "sha": "df424fb3bbbc8424d8d18ee2cc4db5109017bac4919e2da1466709e334a17eef"
+    }
+  ],
+  "art_gpu": [
+    {
+      "file": "cuda12.zip",
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1278-f5917dd/sd-master-f5917dd-bin-win-cuda12-x64.zip",
+      "size": 445938425,
+      "sha": "dc814cb8bdb7e07225e1d354fdcf4dc281617fe4c1f56cad241c31aa18afd420"
+    },
+    {
+      "file": "cudart.zip",
+      "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1278-f5917dd/cudart-sd-bin-win-cu12-x64.zip",
+      "size": 563452046,
+      "sha": "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d"
+    }
   ]
 }
