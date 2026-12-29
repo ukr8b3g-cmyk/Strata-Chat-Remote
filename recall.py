@@ -126,6 +126,18 @@ def index_terms(db,mid,value):
     db.execute('DELETE FROM memory_terms WHERE id=?',(mid,))
     db.executemany('INSERT INTO memory_terms VALUES(?,?)',((mid,t) for t in terms(value)))
 
+def _stored_seconds(value,limit):
+    if isinstance(value,str) and re.fullmatch(r'[0-9]{1,12}',value):
+        value=int(value)
+    return value if type(value) is int and 0<=value<=limit else None
+
+def _restored_dates(args,now):
+    # v1 stores Unix seconds. Keep the update day used by decision searches
+    # even when an old backup has only one date or an inverted creation date.
+    created=_stored_seconds(args.get('created'),now) or None
+    updated=_stored_seconds(args.get('updated'),now) or created or now
+    return min(created or updated,updated),updated
+
 def save(db,args,auto=False,restoring=False,changes=None):
     body=str(args.get('body','')).strip()
     if not 1<=len(body)<=240 or BLOCK.search(unicodedata.normalize('NFKC',body)):
@@ -153,18 +165,25 @@ def save(db,args,auto=False,restoring=False,changes=None):
             raise ValueError('同じ項目の記憶があるため、一覧から編集してください。')
         old=same
     pinned=bool(args.get('pinned')) and not auto
-    days=int(args.get('days',{'出来事':90,'使用環境':180,'趣味':180,'プロジェクト':180}.get(cat,0) if auto else 0))
-    if not 0<=days<=36500:raise ValueError('保存期間を確認してください。')
-    expires=int(args.get('expires') or 0) if restoring else now+days*86400 if days else 0
+    if restoring:
+        raw=args.get('expires')
+        expires=0 if raw is None or raw=='' else _stored_seconds(raw,now+36500*86400)
+        # Never turn a broken expiration into permanent retention or abort other rows.
+        if expires is None:return
+    else:
+        days=int(args.get('days',{'出来事':90,'使用環境':180,'趣味':180,'プロジェクト':180}.get(cat,0) if auto else 0))
+        if not 0<=days<=36500:raise ValueError('保存期間を確認してください。')
+        expires=now+days*86400 if days else 0
     if pinned:expires=0
     if expires and expires<=now:return
+    created,updated=_restored_dates(args,now) if restoring else (now,now)
     mid=old['id'] if old else uuid.uuid4().hex
     rev=uuid.uuid4().hex
     db.execute('''INSERT INTO memories(id,category,scope,slot,body,canon,pinned,origin,created,updated,expires,revision)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET category=excluded.category,scope=excluded.scope,
         slot=excluded.slot,body=excluded.body,canon=excluded.canon,pinned=excluded.pinned,origin=excluded.origin,
         updated=excluded.updated,expires=excluded.expires,revision=excluded.revision,hits=0''',
-        (mid,cat,scope,slot,body,value,int(pinned),'auto' if auto else 'manual',now,now,expires,rev))
+        (mid,cat,scope,slot,body,value,int(pinned),'auto' if auto else 'manual',created,updated,expires,rev))
     index_terms(db,mid,value)
     if changes is not None:
         original=changes[mid][1] if mid in changes else (dict(old) if old else None)

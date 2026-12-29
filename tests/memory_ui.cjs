@@ -102,10 +102,103 @@ module.exports=async(p,click,save)=>{
  await p.screenshot({path:dir+'narrow-phase2.png'});
  assert(await p.evaluate(()=>$('memoryDialog').scrollWidth<=$('memoryDialog').clientWidth+1));
  await click('#memWipe');await p.waitForFunction(()=>$('memInfo').innerText.startsWith('0件'));
+ await checkMemoryDates(p);
  await click('#memClose');
+ await checkPrivacySave(p);
  await checkDeleteRetry(p);
  console.log('PASS memory controls, reload, save & edit, remote gate, real SQLite + mock Strata, one-turn pause, review, reject, undo, private chat, choice, edit, repeat, dismiss, auto, wipe, narrow');
 };
+
+async function checkMemoryDates(p){
+ const noon=new Date();noon.setDate(noon.getDate()-1);noon.setHours(12,0,0,0);
+ const updated=noon.getTime()/1000,created=updated-86400,expires=updated+7*86400;
+ const item={body:'次回の会議は火曜日に決定',category:'決定事項',scope:'*',created,updated,expires};
+ const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.click('#memRestore')]);
+ await chooser.setFiles({name:'Strata-memory.json',mimeType:'application/json',
+  buffer:Buffer.from(JSON.stringify({format:'strata-memory-1',items:[item]}))});
+ await p.waitForFunction(()=>$('memInfo').textContent.includes('追加 1件'));
+ const counts=await p.evaluate(()=>Promise.all(['yesterday','today'].map(async decisionDay=>
+  (await api('memory',{action:'list',decisionDay})).count)));
+ assert.deepEqual(counts,[1,0]);
+ const [download]=await Promise.all([p.waitForEvent('download'),p.click('#memBackup')]);
+ const copy=JSON.parse(fs.readFileSync(await download.path(),'utf8')).items[0];
+ assert.deepEqual([copy.created,copy.updated,copy.expires],[created,updated,expires]);
+ await p.click('#memWipe');
+ await p.waitForFunction(()=>$('memInfo').innerText.startsWith('0件'));
+}
+
+async function checkPrivacySave(p){
+ const batches=[];
+ const assist=route=>{
+  batches.push(route.request().postDataJSON().items.map(item=>item.chat));
+  return route.fulfill({json:{items:[]}});
+ };
+ await p.route('**/memory-assist',assist);
+ await p.evaluate(async()=>{
+  memoryUI.cancel(true);
+  Object.assign(opts,{memoryMode:'auto',memRemote:true});
+  for(const id of ['privacy-other','privacy-target']){
+   const c={id,title:id,memoryPrivate:false,messages:[{role:'user',content:'私は紅茶が好きです。'},{role:'assistant',content:'はい'}]};
+   await save(c);
+   select(c);
+   memoryUI.observe(c,c.messages[0].content);
+  }
+ });
+ await p.click('#memoryOpen');
+ await p.waitForFunction(()=>$('memInfo').textContent.includes('MiB'));
+ const state=()=>p.evaluate(()=>[$('memPrivate').checked,current.memoryPrivate,!!memoryUI.spec('確認'),$('memoryOpen').textContent]);
+ const persisted=()=>p.evaluate(async()=>(await api('init')).chats.find(c=>c.id==='privacy-target').memoryPrivate);
+ // A response can arrive after another save has been requested for this chat.
+ async function overlap(fail){
+  let notify,release;
+  const started=new Promise(resolve=>{notify=resolve});
+  const gate=new Promise(resolve=>{release=resolve});
+  await p.route('**/save',async route=>{
+   const response=fail?null:await route.fetch();
+   notify();await gate;
+   await route.fulfill(fail?{json:{error:'privacy-save-failed'}}:{response});
+  },{times:1});
+  try{
+   await p.click('#memPrivate');await started;
+   await p.evaluate(()=>{window.testAutosave=save(current)});
+  }finally{release()}
+  await p.evaluate(()=>window.testAutosave);
+ }
+ await overlap(true);
+ await p.waitForFunction(()=>$('memInfo').textContent.includes('privacy-save-failed')&&!$('memPrivate').disabled);
+ assert.deepEqual(await state(),[false,false,true,'記憶']);
+ assert.equal(await persisted(),false);
+ await p.evaluate(()=>memoryUI.flush());
+ assert.deepEqual(batches,[['privacy-other','privacy-target']]);
+ await p.evaluate(()=>{
+  for(const c of chats.filter(c=>c.id.startsWith('privacy-')))memoryUI.observe(c,c.messages[0].content);
+ });
+ await p.check('#memPrivate');
+ await p.waitForFunction(()=>$('memoryOpen').textContent==='記憶 休止');
+ assert.equal(await persisted(),true);
+ await p.evaluate(()=>memoryUI.flush());
+ assert.deepEqual(batches[1],['privacy-other']);
+ let release;
+ const gate=new Promise(resolve=>{release=resolve});
+ await p.route('**/save',async route=>{
+  await gate;
+  await route.fulfill({json:{error:'resume-save-failed'}});
+ },{times:1});
+ await p.uncheck('#memPrivate');
+ try{
+  assert.ok(await p.isDisabled('#memPrivate'));
+  assert.equal(await p.evaluate(()=>memoryUI.spec('確認')),undefined);
+ }finally{release()}
+ await p.waitForFunction(()=>$('memInfo').textContent.includes('resume-save-failed')&&!$('memPrivate').disabled);
+ assert.deepEqual(await state(),[true,true,false,'記憶 休止']);
+ assert.equal(await persisted(),true);
+ await overlap(false);
+ await p.waitForFunction(()=>$('memoryOpen').textContent==='記憶');
+ assert.deepEqual(await state(),[false,false,true,'記憶']);
+ assert.equal(await persisted(),false);
+ await p.click('#memClose');
+ await p.unroute('**/memory-assist',assist);
+}
 
 async function checkDeleteRetry(p){
  const batches=[];
@@ -139,8 +232,14 @@ async function checkDeleteRetry(p){
  await p.evaluate(()=>{
   for(const chat of chats.filter(c=>['target','other'].includes(c.id)))memoryUI.observe(chat,chat.messages[0].content);
  });
- await p.click('#remove');
+ let release;
+ const gate=new Promise(resolve=>{release=resolve});
+ await p.route('**/save',async route=>{await gate;await route.continue()},{times:1});
+ await p.evaluate(()=>{window.pendingWrites=Promise.all([save(editing),save(editing)])});
+ try{await p.click('#remove')}finally{release()}
+ await p.evaluate(()=>window.pendingWrites);
  await p.waitForFunction(()=>!$('manage').open);
+ assert.equal(await p.evaluate(async()=>[...chats,...(await api('init')).chats].some(c=>c.id==='target')),false);
  await p.evaluate(()=>memoryUI.flush());
  assert.deepEqual(batches[1],['other']);
 }

@@ -1244,7 +1244,9 @@ $('commitDelete').onclick=async()=>{
  if(job||mediaBusy||!ids.length)return;
  for(const b of dialog.querySelectorAll('button'))b.disabled=true;
  try{
-  memoryUI.cancel();await api('delete-selected',{ids});memoryUI.deleted(ids);
+  memoryUI.cancel();
+  await waitForChatWrites(chats.filter(c=>checkedChats.has(c.id)));
+  await api('delete-selected',{ids});memoryUI.deleted(ids);
   chats=chats.filter(c=>!checkedChats.has(c.id));
   for(const id of ids){
    localStorage.removeItem('draft:'+id);
@@ -1335,9 +1337,33 @@ $('search').oninput=()=>{
 window.addEventListener('pageshow',e=>{
  if(e.persisted){$('search').value='';historyList()}
 });
-async function save(c){
+const chatWrites=new WeakMap();
+function waitForChatWrites(targets){
+ // A queued write must finish before deletion, even if an earlier save failed.
+ return Promise.allSettled(targets.map(c=>chatWrites.get(c)?.pending).filter(Boolean));
+}
+async function save(c,privacy){
+ // The UI pauses immediately. A concurrent autosave must use the last
+ // confirmed flag, including the result of any earlier write to this chat.
+ const state=chatWrites.get(c)||{confirmed:c.memoryPrivate};
+ if(privacy!==undefined)c.memoryPrivate=true;
+ const write=async()=>{
+  const memoryPrivate=privacy??state.confirmed;
+  await writeChat(c,memoryPrivate);
+  state.confirmed=memoryPrivate;
+ };
+ const pending=state.pending?state.pending.then(write,write):write();
+ state.pending=pending;
+ chatWrites.set(c,state);
+ try{await pending}
+ finally{
+  if(privacy!==undefined)c.memoryPrivate=state.confirmed;
+  if(state.pending===pending)chatWrites.delete(c);
+ }
+}
+async function writeChat(c,memoryPrivate){
  const messages=c.messages.map(m=>m.art?.keepDays===0&&!m.art.favorite?{...m,images:[]}:m);
- const {refs}=await api('save',{chat:{...c,messages}});
+ const {refs}=await api('save',{chat:{...c,messages,memoryPrivate}});
  for(const m of c.messages)for(const image of m.images||[]){
   if(refs[image.id]){image.digest=refs[image.id];delete image.url}
  }
@@ -1397,7 +1423,7 @@ $('remove').onclick=async()=>{
  const target=editing,buttons=$('manage').querySelectorAll('button:enabled');
  for(const button of buttons)button.disabled=true;
  try{
-  memoryUI.cancel();await api('delete',{id:target.id});
+  memoryUI.cancel();await waitForChatWrites([target]);await api('delete',{id:target.id});
  }catch(e){
   if(editing===target)$('titleStatus').textContent=message(e);
   return;

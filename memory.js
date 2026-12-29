@@ -3,7 +3,7 @@ window.memoryUI=(()=>{
  const dlg=$('memoryDialog'),keys=['memoryMode','memAmount','memShare'],flags=['instant','memArt','memSong','memRemote','memConfirm'];
  const modes={off:'オフの間は保存も参照もしません。登録済みの内容は管理画面で削除できます。',manual:'「猫の名前はミント。覚えておいて」と話すか、画面上部の「記憶」から登録します。',auto:'手動登録に加え、会話が落ち着いてから好みや決定事項をこのPCに保存します。出来事は90日、趣味・使用環境・プロジェクトは180日、その他は無期限です。'};
  const on=()=>['manual','auto'].includes(opts.memoryMode);
- let draftPrivate=false,queue=[],timer,running=false,epoch=0,editingRow,offset=0,ids,serial=0;
+ let draftPrivate=false,privacySaving=false,queue=[],timer,running=false,epoch=0,editingRow,offset=0,ids,serial=0;
  const privateNow=()=>current?!!current.memoryPrivate:draftPrivate;
  const scope=()=>opts.memShare==='individual'?opts.ttsCharacter:'*';
  let hold=false,undoToken='',pending=[];
@@ -110,7 +110,7 @@ window.memoryUI=(()=>{
   queue.push(item);schedule();
  }
  async function flush(){
-  if(running||job||switching||changingServer||speech||window.voiceTalk?.active()){schedule();return}
+  if(running||privacySaving||job||switching||changingServer||speech||window.voiceTalk?.active()){schedule();return}
   if(opts.memoryMode!=='auto'){queue=[];return}
   const stamp=epoch,batch=queue.slice(0,8),items=batch.filter(x=>chats.some(c=>c.id===x.chat&&!c.memoryPrivate&&c.messages[x.turn]?.content===x.body));
   if(!items.length){queue.splice(0,batch.length);schedule();return}
@@ -221,10 +221,27 @@ window.memoryUI=(()=>{
   $('memInfo').textContent+='　変更を取り消しました。';
  });
  $('memPrivate').onchange=safe(async()=>{
-  cancel(true);const value=$('memPrivate').checked;
-  if(current){current.memoryPrivate=value;await save(current)}else draftPrivate=value;
+  if(privacySaving)return;
+  const control=$('memPrivate'),value=control.checked,chat=current;
+  if(chat){
+   privacySaving=control.disabled=true;
+   if(value&&queue.some(x=>x.chat===chat.id))cancel();
+   try{
+    await save(chat,value);
+    if(value){
+     queue=queue.filter(x=>x.chat!==chat.id);
+     pending=pending.filter(x=>x.item.chat!==chat.id);
+    }
+   }catch(err){
+    refresh();
+    throw err;
+   }finally{
+    privacySaving=control.disabled=false;
+    control.checked=privateNow();
+   }
+   if(current!==chat){refresh();return}
+  }else draftPrivate=value;
   hold=false;$('memOnce').checked=false;$('onceRow').hidden=value;
-  if(value&&current)pending=pending.filter(x=>x.item.chat!==current.id);
   review();
   $('memAdd').hidden=value;$('memForm').hidden=true;refresh();
  });
