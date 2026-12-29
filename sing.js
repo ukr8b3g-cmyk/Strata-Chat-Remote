@@ -126,7 +126,7 @@ window.songUI=(()=>{
   const custom=desk.presets[id];
   const voice=custom?voiceProfile({...opts,...custom.settings,ttsCharacter:id,ttsMode:'fixed'}).tts:{speaker:id,mode:'fixed',seed:42};
   const image=opts.instant&&/(?:この|その|さっきの|今の)(?:絵|画像|イラスト)/.test(topicText)&&focus.inspect(rows)?.image;
-  const excerpt=rows.filter(m=>!m.memoryIds?.length&&!m.error&&!m.art&&typeof m.content==='string').slice(-4).map(m=>(m.role==='user'?'質問':'返答')+' '+m.content.slice(0,300)).join('\n').slice(-900);
+  const excerpt=rows.filter(m=>!usedMemory(m)&&!m.error&&!m.art&&typeof m.content==='string').slice(-4).map(m=>(m.role==='user'?'質問':'返答')+' '+m.content.slice(0,300)).join('\n').slice(-900);
   const context=image?(excerpt.slice(-360)+'\n絵の題材 '+String(image.art.prompt||image.art.source).slice(0,240)+'\n変更点 '+String(image.art.change||'').slice(0,180)):excerpt;
   const args={job:key,recall:window.memoryUI?.takeOnce()?undefined:window.memoryUI?.spec(topicText,'song',{voiceSettings:{ttsCharacter:id}}),endpoint:config.endpoint,model:$('model').value,host:config.host,port:config.port,
    topic:topicText,context,voice,genre,seconds,name:voiceName(id),keep:opts.songKeep,check:opts.songCheck};

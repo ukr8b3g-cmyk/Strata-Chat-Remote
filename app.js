@@ -1344,8 +1344,9 @@ async function save(c){
  chats=[c,...chats.filter(a=>a.id!==c.id)];
  historyList();
 }
+function usedMemory(m){return m?.memoryUsed===true||!!m?.memoryIds?.length}
 async function suggestTitle(chat,task){
- const turns=topic.section(chat.messages).filter(m=>m.content&&!m.memoryIds?.length);
+ const turns=topic.section(chat.messages).filter(m=>m.content&&!usedMemory(m));
  const sample=(turns.length>6?[...turns.slice(0,2),...turns.slice(-4)]:turns)
   .map(m=>({role:m.role,text:(m.role==='assistant'?cleanReply(m.content):m.content).slice(0,800)}));
  const messages=[
@@ -2932,7 +2933,7 @@ async function send(retry=false,voiceTurn=null,repeat=''){
   const userName=settings.userName||'';
   // Keep past app notices and hard-coded examples out of the model's dialogue.
   const chatRows=topic.section(current.messages).filter((m,i,rows)=>{
-   if(m.art||m.artRequest||m.memoryIds?.length||rows[i+1]?.memoryIds?.length&&m.role==='user')return false;
+   if(m.art||m.artRequest||usedMemory(m)||usedMemory(rows[i+1])&&m.role==='user')return false;
    const reply=m.role==='assistant'?m:rows[i+1];
    return reply?.model!=='Strata Chat'||!/(?:画像を生成できます|直近の画像|生成した画像がありません|何を描きましょうか)/u.test(reply.content);
   });

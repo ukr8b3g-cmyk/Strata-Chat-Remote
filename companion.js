@@ -156,7 +156,7 @@ const conversationReport=(()=>{
   }
   stats.target={chat:current,endpoint:config.endpoint,host:config.host,port:config.port,model:$('model').value};
   if(opts.turns===0){stats.rows=[];return}
-  if(answer.memoryIds?.length)return;
+  if(usedMemory(answer))return;
   stats.rows.push({質問:question,回答:cleanReply(answer.content)});
   if(opts.turns>0&&stats.rows.length>opts.turns)stats.rows.splice(0,stats.rows.length-opts.turns);
  }

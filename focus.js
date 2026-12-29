@@ -90,7 +90,7 @@ const focus=(()=>{
  const available=rows=>{
   for(let i=rows.length-1;i>=0&&i>=rows.length-24;i--){
    const m=rows[i];
-   if(m.focusCleared||dismissed.has(m)||m.memoryIds?.length||m.role==='user'&&negative(m.content))return rows.slice(i+1);
+   if(m.focusCleared||dismissed.has(m)||usedMemory(m)||m.role==='user'&&negative(m.content))return rows.slice(i+1);
    if(m.topicStart)return rows.slice(i);
   }
   return rows;

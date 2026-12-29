@@ -1237,12 +1237,19 @@ def restore_history(data):
         for old in reversed(data["chats"]):
             chat = dict(id=str(uuid.uuid4()), title=str(old["title"]), messages=[],
                         folder=str(old.get("folder", "")), pin=bool(old.get("pin")))
+            if old.get("memoryPrivate") is True:
+                chat["memoryPrivate"] = True
             for m in old["messages"]:
                 if m["role"] not in ("user", "assistant") or not isinstance(m["content"], str):
                     raise ValueError("会話の形式を確認してください。")
                 msg = dict(role=m["role"], content=m["content"])
-                if m["role"] == "user" and m.get("topicStart") is True:
-                    msg["topicStart"] = True
+                if m["role"] == "user":
+                    for flag in ("topicStart", "memorySkipped"):
+                        if m.get(flag) is True:
+                            msg[flag] = True
+                elif m.get("memoryUsed") is True or (isinstance(m.get("memoryIds"), list) and m["memoryIds"]):
+                    # Preserve the history boundary without linking to another profile's memory IDs.
+                    msg["memoryUsed"] = True
                 for key in ("model", "thinking", "stats", "note", "voicePersona"):
                     if isinstance(m.get(key), str):
                         msg[key] = m[key]

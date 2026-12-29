@@ -30,6 +30,25 @@ module.exports=async(p,click,save)=>{
  await p.check('#memPrivate');await p.waitForFunction(()=>current.memoryPrivate);
  await click('#memClose');await sendText('グラボの型番は？');assert(!chat.at(-1).recall);
  assert(!JSON.stringify(chat.at(-1)).includes('回答の前半'));
+ // Restore the real backup via the settings page, then inspect the next chat request.
+ const originalId=await p.evaluate(()=>current.id);
+ await click('#prefs');await require('./settings_nav.cjs')(p)('backup');
+ const [download]=await Promise.all([p.waitForEvent('download'),click('#historyBackup')]);
+ const [picker]=await Promise.all([p.waitForEvent('filechooser'),click('#historyRestore')]);
+ await picker.setFiles(await download.path());
+ await p.waitForFunction(()=>$('backupStatus').textContent.includes('追加しました'));
+ await save();
+ const restored=await p.evaluate(()=>{select(chats[0]);return current});
+ assert.notEqual(restored.id,originalId);
+ assert.ok(restored.memoryPrivate&&restored.messages[1].memoryUsed);
+ assert(!restored.messages[1].memoryIds&&!restored.messages[1].memoryRefs);
+ assert.equal(await p.locator('#messages button:has-text("記憶 1")').count(),0);
+ const sent=chat.length;
+ await sendText('続きについて説明してください');
+ assert.equal(chat.length,sent+1);
+ assert(!chat.at(-1).recall);
+ assert(!JSON.stringify(chat.at(-1).messages).includes('このPCのグラボの型番は？'));
+ assert(chat.at(-1).messages.some(m=>m.content.includes('グラボの型番は？')));
  await p.evaluate(()=>select(null));await click('#memoryOpen');
  await p.check('#memOnce');await click('#memClose');
  await sendText('このPCのグラボの型番は？');assert(!chat.at(-1).recall);
