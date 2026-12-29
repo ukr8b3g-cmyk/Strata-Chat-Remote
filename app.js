@@ -2814,7 +2814,8 @@ async function send(retry=false,voiceTurn=null,repeat=''){
   if(opts.meguru&&voiceTurn?.owner){notice('Meguruは挨拶や短い近況に応じます。質問には接続設定が必要です。');return}
   return network();
  }
- const prior=retry?current.messages.findLast(m=>m.role==='user'):null;
+ const priorIndex=retry?current.messages.findLastIndex(m=>m.role==='user'):-1;
+ const prior=priorIndex>=0?current.messages[priorIndex]:null;
  // Freeze the visible switch before clearing the draft or restoring a previous request.
  const permit=webPermission(),queued=voiceTurn?.permission;
  const original=retry?prior?.content:voiceTurn?.text??$('prompt').value;
@@ -2948,6 +2949,11 @@ async function send(retry=false,voiceTurn=null,repeat=''){
    current=c;if(voiceTurn?.owner)voiceTurn.owner.chat=c;
   }
   if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
+  if(prior&&memoryUI.takeOnce()){
+   // Regenerated branches share message objects. Copy the question even when
+   // a restored conversation has more than one reply to it.
+   current.messages[priorIndex]={...prior,memorySkipped:true};
+  }
   previewDraft();
   if(localOnly){
    current.messages.push(answer);started=true;render();

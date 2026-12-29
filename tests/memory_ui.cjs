@@ -54,6 +54,45 @@ module.exports=async(p,click,save)=>{
  await sendText('このPCのグラボの型番は？');assert(!chat.at(-1).recall);
  assert(await p.evaluate(()=>current.messages.at(-2).memorySkipped&&!memoryUI.once()));
  await sendText('次にこのPCのグラボの型番は？');assert(chat.at(-1).recall?.remote);
+ const retryWithPause=async label=>{
+  await click('#memoryOpen');await p.check('#memOnce');await click('#memClose');
+  const before=chat.length;
+  await p.locator('#messages').getByRole('button',{name:label,exact:true}).click();
+  await p.waitForFunction(()=>!job&&current.messages.at(-1)?.role==='assistant');
+  assert.equal(chat.length,before+1);
+  assert(!chat.at(-1).recall);
+  assert(await p.evaluate(()=>current.messages.findLast(m=>m.role==='user').memorySkipped&&!memoryUI.once()&&!current.messages.at(-1).memoryIds?.length));
+ };
+ const beforeRetry=await p.evaluate(()=>current.id);
+ await retryWithPause('再生成');
+ assert(await p.evaluate(id=>current.id!==id&&!chats.find(c=>c.id===id).messages.at(-2).memorySkipped,beforeRetry));
+ // Regenerating the skipped branch again must respect its saved flag.
+ const beforeRepeat=chat.length;
+ await p.locator('#messages').getByRole('button',{name:'再生成',exact:true}).click();
+ await p.waitForFunction(()=>!job);
+ assert.equal(chat.length,beforeRepeat+1);
+ assert(!chat.at(-1).recall);
+ // Restored histories can contain two consecutive replies to the same question.
+ await p.evaluate(async()=>{
+  const messages=[{role:'user',content:'このPCのグラボの型番は？'},
+   {role:'assistant',content:'回答'},{role:'assistant',content:'補足'}];
+  const {chats:[restored]}=await api('restore',{format:'strata-history-1',chats:[{title:'連続回答',messages}]});
+  select(restored);
+ });
+ await retryWithPause('再生成');
+ assert(await p.evaluate(()=>current.messages[0].memorySkipped&&!current.messages[1].memorySkipped));
+ const beforeRestoredRetry=chat.length;
+ await p.locator('#messages').getByRole('button',{name:'再生成',exact:true}).click();
+ await p.waitForFunction(()=>!job);
+ assert.equal(chat.length,beforeRestoredRetry+1);
+ assert(!chat.at(-1).recall);
+ await p.evaluate(async()=>{
+  const c={id:crypto.randomUUID(),title:'再送',messages:[{role:'user',content:'このPCのグラボの型番は？'}]};
+  await save(c);select(c);
+ });
+ await retryWithPause('再送');
+ assert(await p.evaluate(async()=>(await api('backup')).chats.find(c=>c.id===current.id).messages[0].memorySkipped));
+ await sendText('次にこのPCのグラボの型番は？');assert(chat.at(-1).recall?.remote);
  await click('#memoryOpen');await click('#memPrefs');await p.check('#memConfirm');await save();
  await sendText('飼い猫の名前はミミ。覚えておいて');
  await click('#memoryOpen');await p.waitForSelector('#memReview button');

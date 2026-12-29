@@ -52,7 +52,7 @@ window.memoryUI=(()=>{
   }
  }
  function spec(question,usage='chat',owner){
-  if(!on()||privateNow()||usage==='chat'&&current?.messages.at(-2)?.memorySkipped||!config||!opts.memRemote&&!['lm-local','strata-local'].includes(config.endpoint)||
+  if(!on()||privateNow()||usage==='chat'&&current?.messages.findLast(m=>m.role==='user')?.memorySkipped||!config||!opts.memRemote&&!['lm-local','strata-local'].includes(config.endpoint)||
     usage==='art'&&!opts.memArt||usage==='song'&&!opts.memSong)return;
   const prev=usage==='chat'&&opts.turns!==0&&opts.contextMode!=='off'&&current?.messages.at(-3)?.memoryRefs;
   return {question,ecoLimit:opts.eco?window.ecoUI?.plan().count:undefined,previous:prev||undefined,mode:opts.memoryMode,speaker:owner?.voiceSettings?.ttsCharacter||opts.ttsCharacter,
