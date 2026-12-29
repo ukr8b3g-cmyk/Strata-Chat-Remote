@@ -83,5 +83,45 @@ module.exports=async(p,click,save)=>{
  await p.screenshot({path:dir+'narrow-phase2.png'});
  assert(await p.evaluate(()=>$('memoryDialog').scrollWidth<=$('memoryDialog').clientWidth+1));
  await click('#memWipe');await p.waitForFunction(()=>$('memInfo').innerText.startsWith('0件'));
+ await click('#memClose');
+ await checkDeleteRetry(p);
  console.log('PASS memory controls, reload, save & edit, remote gate, real SQLite + mock Strata, one-turn pause, review, reject, undo, private chat, choice, edit, repeat, dismiss, auto, wipe, narrow');
 };
+
+async function checkDeleteRetry(p){
+ const batches=[];
+ await p.route('**/memory-assist',route=>{
+  batches.push(route.request().postDataJSON().items.map(item=>item.chat));
+  return route.fulfill({json:{items:[]}});
+ });
+ await p.evaluate(async()=>{
+  memoryUI.cancel(true);
+  opts.memoryMode='auto';
+  for(const id of ['other','target']){
+   const chat={id,title:id,messages:[{role:'user',content:'私は犬が好きです。'},{role:'assistant',content:'はい'}]};
+   await save(chat);
+   memoryUI.observe(chat,chat.messages[0].content);
+  }
+  document.querySelector('.item button[title="target"]').parentNode.querySelector('button.icon').click();
+ });
+ let requestId,saveDisabled;
+ await p.route('**/delete',async route=>{
+  requestId=route.request().postDataJSON().id;
+  saveDisabled=await p.isDisabled('#rename .primary');
+  await route.fulfill({json:{error:'locked'}});
+ },{times:1});
+ await p.click('#remove');
+ await p.waitForFunction(()=>$('titleStatus').textContent.includes('locked'));
+ assert.equal(requestId,'target');
+ assert.ok(saveDisabled);
+ assert.ok(await p.isEnabled('#rename .primary'));
+ await p.evaluate(()=>memoryUI.flush());
+ assert.deepEqual(batches,[['other','target']]);
+ await p.evaluate(()=>{
+  for(const chat of chats.filter(c=>['target','other'].includes(c.id)))memoryUI.observe(chat,chat.messages[0].content);
+ });
+ await p.click('#remove');
+ await p.waitForFunction(()=>!$('manage').open);
+ await p.evaluate(()=>memoryUI.flush());
+ assert.deepEqual(batches[1],['other']);
+}

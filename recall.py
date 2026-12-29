@@ -298,11 +298,39 @@ def note(picks):
 _write_lock=threading.Lock()
 _undo={}
 
+def _cleanup(db, ids):
+    for cid in ids:
+        db.execute("DELETE FROM memories WHERE origin='auto' AND pinned=0 AND id IN (SELECT id FROM memory_sources WHERE chat=?)",(cid,))
+        db.execute('DELETE FROM memory_sources WHERE chat=?',(cid,))
+
+@contextmanager
+def deleting_chats(folder, ids, chat_db):
+    # One on-disk SQLite transaction also covers picture cleanup. Keep the
+    # memory writer lock through commit, including the first-use existence check.
+    with _write_lock:
+        if (folder/'memory.sqlite3').exists():
+            with connection(folder, True) as db:
+                db.execute('ATTACH DATABASE ? AS history', (str(folder/'chat.sqlite3'),))
+                yield db
+                _cleanup(db, ids)
+        else:
+            with chat_db() as db:
+                yield db
+        _undo.pop(folder, None)
+
 def dispatch(folder,a):
     op=a.get('action','list')
     if op not in ('save','auto','delete','forgetAll','import','cleanup','undo'):
         return _dispatch(folder,a)
     with _write_lock:
+        # An in-flight auto request may arrive after deletion. Check only the
+        # supplied source IDs, under the same lock, without reading chat text.
+        if op=='auto' and (folder/'chat.sqlite3').exists():
+            with reader(folder/'chat.sqlite3') as chats:
+                items=[item for item in a['items'][:12] if not item.get('chat') or
+                       chats.execute('SELECT 1 FROM chats WHERE id=?',(item['chat'],)).fetchone()]
+            if not items:return dict(items=[])
+            a=dict(a,items=items)
         if op=='undo':
             entry=_undo.get(folder)
             if not entry or entry[0]!=a.get('token'):
@@ -359,9 +387,7 @@ def _dispatch(folder,a,changes=None):
             db.execute('DELETE FROM memories')
             return {}
         if op=='cleanup':
-            for cid in a.get('deleted',[]):
-                db.execute("DELETE FROM memories WHERE origin='auto' AND pinned=0 AND id IN (SELECT id FROM memory_sources WHERE chat=?)",(cid,))
-                db.execute('DELETE FROM memory_sources WHERE chat=?',(cid,))
+            _cleanup(db, a.get('deleted',[]))
             return {}
         if op=='import':
             rows=a.get('items')

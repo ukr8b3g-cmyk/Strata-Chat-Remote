@@ -1450,12 +1450,11 @@ def dispatch(route, args):
         ids = [args["id"]] if route == "/delete" else args["ids"]
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
             raise ValueError("削除するチャットを選択してください。")
-        with db() as c:
+        with recall.deleting_chats(DATA, ids, db) as c:
             c.executemany("DELETE FROM chats WHERE id=?", [(i,) for i in ids])
             c.execute("""DELETE FROM pictures WHERE digest NOT IN
                       (SELECT json_extract(i.value,'$.digest') FROM chats,
                        json_each(chats.data,'$.messages') m, json_each(m.value,'$.images') i)""")
-        recall.dispatch(DATA,dict(action='cleanup',deleted=ids))
     elif route == "/verify":
         return verify(args)
     elif route == "/forget":
@@ -1566,8 +1565,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         except (OSError, http.client.HTTPException):
             self.emit({"error": "Strata に接続できません。Strata を起動し、「配信」の状態と接続先を確認してください。"})
-        except sqlite3.Error:
-            self.emit({"error": "PCに保存できません。空き容量と保存先を確認してください。"})
+        except sqlite3.Error as exc:
+            if self.path in ("/delete", "/delete-selected") and getattr(exc, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                self.emit({"error": "保存先が使用中です。少し待ってから、もう一度削除してください。"})
+            else:
+                self.emit({"error": "PCに保存できません。空き容量と保存先を確認してください。"})
         except (json.JSONDecodeError, KeyError, TypeError):
             self.emit({"error": "応答形式を確認できません。StrataのLAN用ポートを確認してください。"})
         except ValueError as e:

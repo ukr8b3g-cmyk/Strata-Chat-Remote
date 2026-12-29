@@ -1244,7 +1244,7 @@ $('commitDelete').onclick=async()=>{
  if(job||mediaBusy||!ids.length)return;
  for(const b of dialog.querySelectorAll('button'))b.disabled=true;
  try{
-  memoryUI.cancel(true);await api('delete-selected',{ids});memoryUI.deleted(ids);
+  memoryUI.cancel();await api('delete-selected',{ids});memoryUI.deleted(ids);
   chats=chats.filter(c=>!checkedChats.has(c.id));
   for(const id of ids){
    localStorage.removeItem('draft:'+id);
@@ -1368,6 +1368,7 @@ function cancelTask(task){
 }
 let proposing=null;
 $('manage').onclose=()=>{if(proposing)cancelTask(proposing)};
+$('manage').oncancel=e=>{if($('remove').disabled)e.preventDefault()};
 $('suggest').onclick=async()=>{
  if(proposing||job)return;
  const task={id:crypto.randomUUID(),controller:new AbortController()};
@@ -1384,16 +1385,27 @@ $('suggest').onclick=async()=>{
  finally{proposing=null;$('suggest').disabled=false}
 };
 $('rename').onsubmit=async e=>{
- e.preventDefault();editing.folder=$('folderName').value.trim();editing.title=$('name').value.trim()||editing.title;editing.pin=$('pin').checked;
+ e.preventDefault();
+ if($('remove').disabled)return;
+ editing.folder=$('folderName').value.trim();editing.title=$('name').value.trim()||editing.title;editing.pin=$('pin').checked;
  delete editing.autoTitle;
  $('manage').close();await save(editing);
 };
 $('remove').onclick=async()=>{
- if(!confirm('このチャットを削除しますか？ 削除すると元に戻せません。'))return;
- memoryUI.cancel(true);await api('delete',{id:editing.id});memoryUI.deleted([editing.id]);checkedChats.delete(editing.id);chats=chats.filter(c=>c!==editing);$('manage').close();
- localStorage.removeItem('draft:'+editing.id);
- localStorage.removeItem('skip:draft:'+editing.id);localStorage.removeItem('noWeb:draft:'+editing.id);
- if(current===editing){current=null;select(null)}else historyList();
+ if($('remove').disabled||!confirm('このチャットを削除しますか？ 削除すると元に戻せません。'))return;
+ const target=editing,buttons=$('manage').querySelectorAll('button:enabled');
+ for(const button of buttons)button.disabled=true;
+ try{
+  memoryUI.cancel();await api('delete',{id:target.id});
+ }catch(e){
+  if(editing===target)$('titleStatus').textContent=message(e);
+  return;
+ }finally{for(const button of buttons)button.disabled=false}
+ memoryUI.deleted([target.id]);checkedChats.delete(target.id);chats=chats.filter(c=>c!==target);
+ if(editing===target)$('manage').close();
+ localStorage.removeItem('draft:'+target.id);
+ localStorage.removeItem('skip:draft:'+target.id);localStorage.removeItem('noWeb:draft:'+target.id);
+ if(current===target){current=null;select(null)}else historyList();
 };
 function draftKey(){return 'draft:'+(current?.id||'new')}
 let autoSkipped=false;

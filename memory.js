@@ -257,6 +257,8 @@ window.memoryUI=(()=>{
   await load();$('memInfo').textContent+='　追加 '+r.added+'件、スキップ '+r.skipped+'件';
  });
  return {addDraft(body){open();edit();$('memBody').value=body},fill,commit,spec,handle,observe,refresh,apply,cancel,schedule,flush,open,privateNow,once,takeOnce,deleted(ids){
+  queue=queue.filter(x=>!ids.includes(x.chat));
+  cancel();
   pending=pending.filter(x=>!ids.includes(x.item.chat));undoToken='';$('memUndo').hidden=true;refresh();
  },resetDraft(){hold=false;draftPrivate=false;schedule(4000)}};
 })();
