@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -36,13 +37,33 @@ def candidate(key,vision=False):
         return shared
     return local
 
+def state_of(path,key):
+    if not path.is_file(): return "未導入"
+    if path.stat().st_size!=ASSETS[key]["size"]: return "サイズ不一致"
+    return "起動時に照合"
+
+def partials():
+    targets={"asr":ASR,"tts":TTS}
+    for key in CATALOG:
+        for name in (key,key+"Vision"):
+            targets[name]=MODEL_DIR/ASSETS[name]["file"]
+    for mode,keys in BACKENDS.items():
+        targets.update(zip(keys,runtime_files(mode)))
+    for key,target in targets.items():
+        spec=ASSETS[key]
+        path=target.with_name("."+target.name+"."+spec["sha"][:16]+".part")
+        if (not target.exists() and path.is_file() and not path.is_symlink()
+                and path.resolve().is_relative_to(ROOT.resolve()) and path.stat().st_nlink==1):
+            yield key,path
+
 def recommendations():
     for key,label in CATALOG.items():
         path=candidate(key)
         yield dict(id=key,label=label,file=path.name,profile=profile_for(path.name)["id"],
                    origin="LM Studio" if path.parent!=MODEL_DIR else "Standard",
-                   ready=path.is_file(),visionReady=candidate(key,True).is_file(),
-                   size=path.stat().st_size if path.is_file() else ASSETS[key]["size"],visionSize=ASSETS[key+"Vision"]["size"])
+                   status=state_of(path,key),visionStatus=state_of(candidate(key,True),key+"Vision"),
+                   ready=state_of(path,key)=="起動時に照合",visionReady=state_of(candidate(key,True),key+"Vision")=="起動時に照合",
+                   size=ASSETS[key]["size"],visionSize=ASSETS[key+"Vision"]["size"])
 
 BACKENDS={"cpu":("llama",),"cuda":("llamaCuda","llamaCudart"),"vulkan":("llamaVulkan",)}
 def cuda_available():
@@ -279,10 +300,21 @@ class LocalSetup:
                 raise ValueError("指定のファイルは会話モデルとして選択できません。分割GGUFは先頭を指定してください。")
             self.inventory=model_files.snapshot(MODEL_DIR)
             files=[dict(token=t,name=p.name,path=str(p.relative_to(MODEL_DIR)),size=st[2],locked=self.alive() and p.resolve() in self.protected) for t,(p,st) in self.inventory.items()]
-            return dict(preference=self.preference(),devices=device_options(),lastRun=self.last_run(),files=files,models=models,recommended=list(recommendations()),profiles=PROFILES,modelReady=RECOMMENDED.is_file(),
+            return dict(free=shutil.disk_usage(ROOT).free,partials=[dict(key=k,file=ASSETS[k]["file"],size=p.stat().st_size,stamp=str(p.stat().st_mtime_ns)) for k,p in partials()],
+                        preference=self.preference(),devices=device_options(),lastRun=self.last_run(),files=files,models=models,recommended=list(recommendations()),profiles=PROFILES,modelReady=RECOMMENDED.is_file(),
                         runtimeReady=RUNTIME.is_file(),active=self.active if self.alive() else {},
                         sizes={k:ASSETS[k]["size"] for k in ("llama","standardLLM","asr","tts")},
                         asr=ASR.is_file(),tts=TTS.is_file(),state=self.state.copy())
+
+    def restart_download(self,obj):
+        with self.lock:
+            if obj.get("confirmed") is not True or (self.task and self.task.is_alive()):
+                raise ValueError("準備中は途中ファイルを変更できません。")
+            for key,path in partials():
+                if key==obj.get("key") and str(path.stat().st_mtime_ns)==obj.get("stamp") and path.stat().st_size==obj.get("size"):
+                    path.unlink()
+                    return {}
+            raise ValueError("途中ファイルが変わりました。一覧を更新してください。")
 
     def remove_file(self,obj):
         with self.lock:
@@ -348,6 +380,19 @@ class LocalSetup:
             cfg["saved"]["quickVulkan"]=cfg["quickVulkan"]
             if key:cfg["saved"]["source"]=key
             elif source!="recommended":cfg["saved"]["file"]=str(path.resolve())
+            required=[]
+            if mode=="voice" or args.get("voice") is True:
+                required.extend([("asr",ASR),("tts",TTS)])
+            if mode=="native":
+                if key:required.append((key,path))
+                if cfg.get("projector"):required.append((key+"Vision",cfg["projector"]))
+                engine=device_options()["autoOrder"][0] if device=="auto" else device
+                required.extend(zip(BACKENDS[engine],runtime_files(engine)))
+            if not offline:
+                partial={k:p.stat().st_size for k,p in partials()}
+                need=sum(max(0,ASSETS[k]["size"]-partial.get(k,0)) for k,f in required if not f.exists())
+                free=shutil.disk_usage(ROOT).free
+                if need>free:raise ValueError(f"取得先の空き容量が不足しています。残りの取得量 {need/1e9:.2f} GB、空き {free/1e9:.2f} GB。")
             self.cancel.clear()
             self.state=dict(id=secrets.token_hex(12),phase="working",mode=mode,label="準備中",file="",done=0,total=0)
             self.task=threading.Thread(target=self.prepare,args=(mode,path,cfg,args.get("voice") is True),daemon=True)
@@ -375,11 +420,18 @@ class LocalSetup:
                 return
             except InterruptedError:raise
             except (OSError,ValueError,BadZipFile,http.client.HTTPException) as exc:
-                if not auto or mode=="cpu":raise
+                if not auto or mode=="cpu":
+                    if failures and isinstance(exc,ValueError):
+                        raise ValueError("、".join(failures)+"。CPUの準備にも失敗しました。接続設定で必要なファイルを確認してください。") from None
+                    raise
                 self.release()
                 if self.cancel.is_set():raise InterruptedError()
                 if str(exc).startswith("GPUでの読み込み"):stage="GPU割り当ての確認"
-                reason = "：" + str(exc) if isinstance(exc, DownloadError) else ""
+                if isinstance(exc,DownloadError):reason="："+str(exc)
+                elif "未導入です" in str(exc):reason="：未導入です。接続設定で準備してください"
+                elif "内容が一致しません" in str(exc):reason="：整合性の照合に失敗しました"
+                elif stage=="GPU割り当ての確認":reason="：GPUへの配置を確認できません"
+                else:reason="：エンジンのファイルとドライバーを確認してください"
                 failures.append(mode.upper()+"の"+stage+"に失敗"+reason)
                 self.update(failures[-1]+"。次の処理先を確認中",path.name)
 
@@ -546,7 +598,7 @@ class LocalSetup:
                         self.protected={path.resolve()}
                         if cfg.get("projector"):self.protected.add(cfg["projector"].resolve())
                         if "-00001-of-" in path.name:self.protected.update(x.resolve() for x in path.parent.glob(path.name.replace("-00001-of-","-?????-of-")))
-                        self.active=dict(model=alias,primed=primed,backend=target.backend,layers=target.layers,fallback=target.fallback,vision=target.vision,profile=cfg["label"],context=cfg["context"],url=target.url)
+                        self.active=dict(requested=cfg.get("requested",target.backend),model=alias,primed=primed,backend=target.backend,layers=target.layers,fallback=target.fallback,vision=target.vision,profile=cfg["label"],context=cfg["context"],url=target.url)
                     return
             except RuntimeError as e:raise ValueError(str(e)) from e
             except (ValueError,OSError,http.client.HTTPException):

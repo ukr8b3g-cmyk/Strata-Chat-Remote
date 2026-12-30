@@ -577,7 +577,7 @@ async function discover(registered,again=false,automatic=false){
     $('url').focus();return;
   }
   if(info.connectionApi!==2&&selection){
-    notifyNetwork('旧版のサーバーが動いています。接続先を変更する前に、Standardを終了して Start.cmd から起動し直してください。');
+    notifyNetwork('旧版のサーバーが動いています。接続先を変更する前に、Standardを終了して Strata Chat.exe から起動し直してください。');
     return;
   }
   $('registered').disabled=$('discover').disabled=true;
@@ -1252,7 +1252,7 @@ async function init(){
   }
   $('shortcutRow').hidden=!info.desktop;
   $('meguru').disabled=!info.optional;
-  $('optional').textContent=info.optional?'挨拶だけをこのPCの小型モデルに渡します。':'追加するには、アプリを終了して Install-Meguru.cmd を実行してください。';
+  $('optional').textContent=info.optional?'挨拶だけをこのPCの小型モデルに渡します。':'追加するには、アプリを終了して 配布ZIPでは tools/Install-Meguru.cmd、ソース版では Install-Meguru.cmd を実行してください。';
   updateEngines();
   if(!info.asr||!info.tts)warning('音声は「設定」→「読み上げ」から準備できます。文字での会話はそのまま使えます。');
   apply();requestAnimationFrame(draw);
@@ -1272,7 +1272,16 @@ refresh();init().catch(e=>{
   warning(e.message);
 });
 
+$('environmentPanel').ontoggle=async()=>{
+  if(!$('environmentPanel').open||!info)return;
+  updateEngines();
+  try{
+    const [image,song]=await Promise.all(['image','song'].map(feature=>call('creation',{op:'switches',feature})));
+    $('environment').textContent+=' 画像 '+(image.enabled?'オン':'オフ')+' ／ 音楽 '+(song.enabled?'オン':'オフ')+'（設定値）';
+  }catch{$('environment').textContent+=' 追加機能の設定を確認できませんでした。'}
+};
 function updateEngines(){
-  $('engines').textContent=info.engines.map((n,i)=>n+([info.asr,info.tts][i]?'':'　未準備')).join('\n')+'\n日本語の読み補正　'+(info.reading?'Mecari':'辞書のみ');
+  $('environment').textContent='Standard '+info.version+' ／ 音声認識 '+(info.asr?'導入済み':'未準備')+' ／ 読み上げ '+(info.tts?'導入済み':'未準備')+' ／ 記憶DB 接続済み。内蔵モデルとGPUは「このPCだけで始める」で確認できます。画像・音楽は任意です。';
+  $('engines').textContent='Standard '+info.version+'\n'+info.engines.map((n,i)=>n+([info.asr,info.tts][i]?'':'　未準備')).join('\n')+'\n日本語の読み補正　'+(info.reading?'Mecari':'辞書のみ');
   $('prepareVoiceSettings').hidden=!!(info.asr&&info.tts);
 }

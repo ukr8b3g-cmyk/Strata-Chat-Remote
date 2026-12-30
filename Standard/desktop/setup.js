@@ -26,7 +26,7 @@ const LocalWizard=(()=>{
       if(!catalog.tts)parts.push(['Irodori',catalog.sizes.tts]);
     }
     const total=parts.reduce((sum,x)=>sum+x[1],0);
-    return total?'取得するファイル　最大約'+size(total)+'（'+parts.map(p=>p[0]).join('・')+'）':'必要なファイルはこのPCにあります。起動前に内容を照合します。';
+    return (total>catalog.free?'空き容量を確認してください。':'')+'空き '+size(catalog.free)+'　'+(total?'取得するファイル　最大約'+size(total)+'（'+parts.map(p=>p[0]).join('・')+'）':'必要なファイルはこのPCにあります。起動前に内容を照合します。');
   }
   function refresh(){
     const active=catalog?.active?.model;
@@ -34,7 +34,7 @@ const LocalWizard=(()=>{
     $('nativeStart').disabled=!catalog||working||!!current;
     if(!catalog)return;
     const run=active?catalog.active:catalog.lastRun;
-    $('nativeActive').textContent=run?.backend?((active?'起動中　'+active:'前回の起動　'+run.at)+'　'+deviceLabel(run)+'　'+(run.fallback||'' )+(active?'　'+run.url:'')):'';
+    $('nativeActive').textContent=run?.backend?((active?'起動中　'+active:'前回の起動　'+run.at)+'　'+'設定 '+(run.requested||'前回')+' → '+deviceLabel(run)+'　'+(run.fallback||'' )+(active?'　'+run.url:'')):'';
     $('nativeOptions').hidden=!!active&&!switching;
     $('releaseNative').hidden=!active;
     $('releaseNative').disabled=working||!!current;
@@ -44,7 +44,7 @@ const LocalWizard=(()=>{
     const row=catalog.profiles.find(x=>x.id===(id==='auto'?choice?.profile||'qwen35-4b':id));
     if(!row)return;
     $('nativeModel').title=$('nativeModel').selectedOptions[0]?.textContent||'';
-    $('projectorSize').textContent=choice?.visionSize?'（画像用 '+size(choice.visionSize)+'・'+(choice.visionReady?'このPC':'追加取得')+'）':'（非対応）';
+    $('projectorSize').textContent=choice?.visionSize?'（画像用 '+size(choice.visionSize)+'・'+(choice.visionReady?'起動時に照合':choice.visionStatus==='サイズ不一致'?choice.visionStatus:'追加取得')+'）':'（非対応）';
     $('nativeVision').disabled=!choice?.visionSize;
     if(!choice?.visionSize)$('nativeVision').checked=false;
     $('quickVulkan').disabled=!['auto','vulkan'].includes($('nativeDevice').value)||row.id!=='qwen35-4b';
@@ -58,6 +58,10 @@ const LocalWizard=(()=>{
     const order=$('nativeDevice').value==='auto'?catalog.devices.autoOrder:[$('nativeDevice').value];
     $('devicePlan').textContent='このPCで試す順番　'+order.map(backend=>deviceLabel({backend})).join(' → ');
     $('downloadSummary').textContent=cost('native');
+    if(choice?.status==='サイズ不一致'||($('nativeVision').checked&&choice?.visionStatus==='サイズ不一致')){
+      $('nativeStart').disabled=true;
+      $('downloadSummary').textContent='サイズ不一致。専用モデルの保存先を確認し、破損ファイルを退避してから開き直してください。';
+    }
   }
   async function open(shared=false,file=''){
     const serial=++fetchId;
@@ -66,6 +70,16 @@ const LocalWizard=(()=>{
       const data=await setup('list',{shared,file});
       if(serial!==fetchId)return;
       catalog=data;
+      $('partialDownloads').replaceChildren(...data.partials.map(item=>{
+        const b=document.createElement('button');b.type='button';
+        b.textContent=item.file+'（'+size(item.size)+'）を最初から取得';
+        b.onclick=()=>confirmAction('途中データを破棄しますか？',item.file+' の途中分だけを削除します。再取得は「準備して使う」で開始します。','途中分を削除',async()=>{
+          const previous=$('nativeModel').value;
+          try{await setup('restartDownload',{...item,confirmed:true});await open();
+            if(data.recommended.some(x=>x.id===previous)){$('nativeModel').value=previous;refresh()}
+          }catch(e){note(e.message)}
+        });return b;
+      }));
       const box=$('nativeFiles');box.replaceChildren();
       if(!data.files.length)box.textContent='Standard 専用のGGUFはありません。';
       for(const file of data.files){
@@ -79,9 +93,9 @@ const LocalWizard=(()=>{
         row.append(del);box.append(row)
       }
       const list=$('nativeModel');
-      list.replaceChildren(...data.recommended.map(m=>new Option(size(m.size)+'　'+m.label+' · '+(m.ready?'このPC':'取得'),m.id)));
+      list.replaceChildren(...data.recommended.map(m=>new Option(size(m.size)+'　'+m.label+' · '+(m.ready?m.origin+'・'+m.status:m.status==='未導入'?'取得':m.status),m.id)));
       for(const m of data.models){
-        if(m.origin==='Standard'&&m.recommended&&data.modelReady)continue;
+        if(m.origin==='Standard'&&data.recommended.some(x=>x.file===m.file))continue;
         list.add(new Option((m.recommended?'推奨　':'')+size(m.size)+'　'+m.file+'　'+m.origin,m.id));
       }
       const requested=file?data.models.find(x=>x.origin==='指定ファイル'):shared?data.models.find(x=>x.origin==='LM Studio'&&x.recommended):null;

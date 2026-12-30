@@ -1,6 +1,8 @@
 # 同梱物と取得先の確認
 
-このテンプレートは手元での試験用です。モデルと素材の再配布条件を確認した公開パッケージではありません。公開を検討するときは、採用する版ごとに出典、条件、必要な表記を確認してください。
+この版は公開前の確認用です。作者申告により、標準話者、アバター、デモ画像と歌、会話例はCodexで制作した自作または配布許諾済み素材です。コードのMITライセンスを素材単体に適用しません。共有モデルや後から取得する重みの条件は配布元に従います。
+
+旧版の制作記録では標準話者ミューは参照録音を使用せずIrodoriで合成しています。会話例は合成した入力と応答を試験タイムラインに合わせて編集しています。デモ画像 window.png と試聴曲 after-rain.mp3 も含みます。個人用の参照録音やモデル本体は配布しません。
 
 | 対象 | 参照するファイル |
 | --- | --- |
@@ -16,7 +18,7 @@
 | 任意のPythonパッケージ | [Meguruの直接依存](optional/meguru/requirements.txt)。間接依存と同梱表記は追加導入時に確認 |
 | 推奨LLM | [モデル候補](models.json)。内蔵で選択できる [Qwen3.5 4B HauhauCS Aggressive](https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive) の Q4_K_M は任意取得です。 |
 | 内蔵LLMの実行環境 | [llama.cpp b13731](https://github.com/ggml-org/llama.cpp/releases/tag/b13731) のWindows x64 CPU版を確認後に取得します。取得元とSHA-256は [downloads.json](downloads.json) に記載しています。軽量ZIPにはランタイムとLLM本体を含めません。 |
-| アバターと話者素材 | `assets/avatar.png` と `assets/voices/yui.voice.gguf` はデモ用。画像、参照音声、派生した話者の扱いを個別に確認 |
+| アバターと話者素材 | `assets/avatar.png` と [話者一覧とSHA-256](assets/voices/standard.json) の10名 はデモ用。差し替える場合は原画と参照音声の許諾を個別に確認 |
 | 試聴用の音声 | [5本の会話例](docs/demo/index.html)。Irodoriで合成したケイとユイの入力、ユイの読み上げを試験時刻に合わせてMP3に変換。実マイクの録音は不使用です。公開前に両話者の元音声、生成音声、会話例の利用範囲を確認してください。 |
 
 軽量ZIPには読み辞書、音声用の実行ファイル、デモの画像と話者を含みます。Haas・Irodoriの本体、Meguruの重みや追加パッケージ、個人の履歴と検証出力は含みません。

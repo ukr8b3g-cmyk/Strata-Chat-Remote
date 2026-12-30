@@ -47,7 +47,7 @@ def check():
         else:
             missing.append(file.name)
     if missing:
-        print("音声は未準備　"+"、".join(missing)+"\nPrepare-Voice.cmd を実行後に再確認してください。")
+        print("音声は未準備　"+"、".join(missing)+"\n配布ZIPでは tools/Prepare-Voice.cmd、ソース版では Prepare-Voice.cmd を実行後に再確認してください。")
         return 2
     voice=Speech()
     try:
@@ -58,7 +58,7 @@ def check():
             raise ValueError("音声から「会議」と「10時」を確認できませんでした。話者や音声モデルを確認してください。")
     finally:
         voice.release(True)
-    print("音声の準備ができました。Start.cmd を開いて「声を試す」を押してください。")
+    print("音声の準備ができました。Strata Chat.exe を開いて「声を試す」を押してください。")
     print("マイク、スピーカー、会話サーバーとの接続はこの確認に含みません。")
     return 0
 

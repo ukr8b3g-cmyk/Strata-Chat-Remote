@@ -5,6 +5,7 @@ from core.config import ROOT, HOME, resource, PRESET, MODELS, digest
 
 
 BASE = [
+    "docs/human/UPDATE.md","tests/test_distribution.py","tests/test_dialogue_scope.py","tests/test_creation.py","tests/creation.cjs",
     "Strata Chat.exe","はじめに.html","tools/windows/build.ps1","tools/windows/Launcher.cs","tools/windows/Moon.cs",
     "core/windows_start.py","desktop/moon.ico","desktop/moon.png","presets/characters.json","tools/build_portable.py",
     ".gitignore", "AGENTS.md", "README.md", "README.ja.md", "THIRD_PARTY.md", "LICENSE", "Start.cmd",
@@ -90,8 +91,8 @@ def files():
 
 
 def build():
-    from tools.build_portable import build as assemble
-    assemble(HOME/"out"/"Strata-Chat-Windows-x64.zip")
+    from tools.release import main
+    main()
 
 
 if __name__ == "__main__":

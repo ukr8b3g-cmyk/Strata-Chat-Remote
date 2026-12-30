@@ -579,8 +579,9 @@ class Handler(BaseHTTPRequestHandler):
             from core.windows_start import shortcut
             return self.send(shortcut())
         if path == "/api/init":
+            from core.config import metadata
             pic = db.get("picture")
-            return self.send(dict(settings=db.preferences(), selection=s.current(), connectionApi=2,
+            return self.send(dict(version=metadata("manifest.json")["version"],settings=db.preferences(), selection=s.current(), connectionApi=2,
                 routeChoices=s.route_choices(),desktop=getattr(self.server,"desktop",False),previous=json.loads(db.get("lastRoute") or "null"),
                 uptimeMs=(time.monotonic_ns()-s.started_ns)//1_000_000,
                 picture=base64.b64encode(pic).decode() if pic else "",
@@ -626,6 +627,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(s.manage(obj))
         if path == "/api/setup":
             op=obj.get("operation")
+            if op=="restartDownload":return self.send(s.setup.restart_download(obj))
             if op=="delete":
                 if s.study.task and s.study.task.is_alive():raise ValueError("追加学習の完了後に削除できます。")
                 s.setup.remove_file(obj)

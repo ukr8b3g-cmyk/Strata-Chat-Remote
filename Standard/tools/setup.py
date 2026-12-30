@@ -59,7 +59,7 @@ def main(option):
     if option == "voice":
         for key, file in (("asr", ASR), ("tts", TTS)):
             obtain(file, assets[key])
-        print("音声モデルを確認しました。Start.cmd から起動できます。")
+        print("音声モデルを確認しました。Strata Chat.exe から起動できます。")
     elif option == "meguru":
         print("Meguru のモデル一式（約42.5 MB）と追加パッケージをこのフォルダーに取得します。")
         if input("続けるには Y を入力してください > ").strip().lower() == "y":

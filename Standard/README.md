@@ -1,5 +1,7 @@
 # Strata Chat Standard
 
+Windows x64・AVX2・Edge / Chrome。ZIP 約60 MB、内蔵4Bと音声・Vulkanの追加取得は約4.85 GBです。Web検索は初期値オンです。外部通信を避けるには準備後に検索を切り、内蔵モデルを選択します。リモートでは会話と参照履歴を接続先に送ります。[更新・引き継ぎ・復旧](docs/human/UPDATE.md)
+
 [モデル選択・GPU・画像解析・10声・機能一覧](docs/human/WORKSPACE.md)
 
 Windowsで動く日本語の音声会話テンプレートです。話しながら予定を言い直したり、返事の途中で話題を変えたりできます。音声認識と読み上げは手元のCPUで動きます。会話モデルは、同じPCでも同じLANの別PCでも動かせます。

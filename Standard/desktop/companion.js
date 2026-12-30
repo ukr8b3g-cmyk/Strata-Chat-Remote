@@ -209,8 +209,11 @@
  let queued=false;
  window.refreshStrataTasks=()=>{
    const current=VoiceActions.tasks().length,last=VoiceActions.completed().length;
-   $('quickTasks').hidden=!(current||last);
-   $('quickTasks').querySelector('span').textContent=current?'作業一覧':'作業結果 '+last+'件';
+   // pagehide still releases jobs after the main panel has been removed.
+   const trigger=$('quickTasks');
+   if(!trigger)return;
+   trigger.hidden=!(current||last);
+   trigger.querySelector('span').textContent=current?'作業一覧':'作業結果 '+last+'件';
    if(queued||!dlg.open||body.dataset.view!=='作業一覧')return;
    queued=true;queueMicrotask(()=>{
      queued=false;

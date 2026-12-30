@@ -100,7 +100,7 @@
     <button id="choose"><svg aria-hidden="true"><use href="#i-local"/></svg><span>ローカル<small>このPCのサーバー</small></span></button>
     <button id="chooseRemote"><svg aria-hidden="true"><use href="#i-remote"/></svg><span>リモート<small>別PC・同じLAN</small></span></button>
    </div>
-   <div id="firstTools"><button id="resumeSetup" hidden>前回の接続で再開</button><button id="startupSettings">起動時の設定</button><span>LM Studio・Ollama・Strata・llama.cpp</span>
+   <div id="firstTools"><details id="environmentPanel"><summary>環境の確認</summary><p id="environment" role="status"></p></details><button id="resumeSetup" hidden>前回の接続で再開</button><button id="startupSettings">起動時の設定</button><span>LM Studio・Ollama・Strata・llama.cpp</span>
     <button id="tryLocal">LLMなしで音声を試す<svg aria-hidden="true"><use href="#i-right"/></svg></button></div>
   </div>
   <div class="bottom">
@@ -172,7 +172,7 @@
      <p id="profileInfo"></p>
     </div></details>
     <label class="tick" id="includeVoiceRow"><input type="checkbox" id="includeVoice" checked>音声認識と読み上げも準備する</label>
-    <p id="devicePlan"></p><p id="downloadSummary"></p>
+    <p id="devicePlan"></p><p id="downloadSummary"></p><div id="partialDownloads"></div>
    </div>
    <p role="alert" id="nativeError"></p>
   </section>

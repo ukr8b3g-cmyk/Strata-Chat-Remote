@@ -27,6 +27,8 @@ def explain(exc):
         return f"配信先から取得できません（HTTP {code}）。取得先とアクセス権を確認してください。", False
     reason = exc.reason if isinstance(exc, URLError) else exc
     if isinstance(reason, ssl.SSLCertVerificationError):
+        if getattr(reason,"verify_code",None)==10:
+            return "証明書の有効期限が切れています。PCの日時を確認し、正しければ配信元や通信経路の証明書更新後に再試行してください。", False
         return "証明書を確認できません。PCの日時とネットワークの証明書を確認してください。", False
     if isinstance(reason, socket.gaierror):
         return "配信先の名前解決に失敗しました。ネット接続とDNSを確認してください。", True
