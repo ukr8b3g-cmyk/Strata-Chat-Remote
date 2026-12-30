@@ -1,0 +1,23 @@
+{
+  "format": "strata-companion-preset/1",
+  "id": "advanced",
+  "title": "Advanced",
+  "summary": "日本語での会話を重視します。12〜16GB級を想定し、モデルの比較は16GB機で行いました。",
+  "roles": {
+    "llm": "gemma4-12b-ja",
+    "asr": "haas15-q4",
+    "tts": "irodori-v5"
+  },
+  "settings": {
+    "avatarStyle": "multiFull",
+    "talkPace": "auto",
+    "talkMode": "duplex",
+    "holdVoice": true,
+    "ttsPurgeEnabled": true,
+    "ttsPurgeSeconds": 30,
+    "meguru": true,
+    "backchannel": "natural",
+    "turnPrediction": "off",
+    "profileParallel": true
+  }
+}

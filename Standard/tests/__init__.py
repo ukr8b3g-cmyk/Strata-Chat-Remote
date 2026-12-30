@@ -1,0 +1,1 @@
+"""Standard integration checks."""

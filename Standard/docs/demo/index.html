@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strata Chat Standard｜5つの会話を聞く</title>
+<style>
+:root{color-scheme:light;--ink:#252538;--sub:#57576d;--accent:#92351d;--edge:#d8d8e1}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.7 "Yu Gothic UI","Meiryo",sans-serif;background:radial-gradient(ellipse at 8% 30%,#ffe4ca,transparent 45%),linear-gradient(150deg,#f6f2ed 0%,#e9ebf6 67%,#d2d9ec)}
+main{width:min(1024px,100%);margin:auto;padding:42px 26px}
+header{display:flex;gap:12px;align-items:center;font-size:21px;font-weight:700}
+header svg{width:34px}
+header span{font-weight:500;font-size:14px;letter-spacing:.03em;border-left:1px solid #bebbc7;padding-left:14px;color:var(--sub)}
+h1{font-size:clamp(24px,3.3vw,32px);margin:0 0 4px;line-height:1.42}
+#summary,p{margin:0;color:var(--sub)}
+.layout{margin:26px 0 20px;display:grid;grid-template-columns:290px minmax(0,1fr);gap:24px;align-items:start}
+article{padding:28px 30px;background:rgba(255,255,255,.84);border:1px solid white;border-radius:23px;box-shadow:0 14px 45px #37346212;min-width:0}
+button{color:inherit;cursor:pointer;font:inherit;line-height:1.55;text-align:left;border:none;background:transparent;border-radius:12px;}
+nav{display:grid;gap:6px}
+nav button{padding:13px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:baseline;font-weight:600;font-size:15px;border:1px solid transparent}
+button:hover{background:#ffffffa8}
+nav button[aria-pressed=true]{background:#fffcf9;color:var(--accent);border-color:#dcb7a7;box-shadow:0 3px 12px #55483e0a}
+nav span,small,time{font-size:13px;font-weight:500;color:var(--sub);font-variant-numeric:tabular-nums}
+audio{width:100%;display:block;margin:16px 0}
+ol{padding:0;margin:0;list-style:none;border-top:1px solid var(--edge)}
+li{margin-top:4px}
+li button{width:100%;padding:10px;display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;align-items:baseline;border:1px solid transparent}
+li b{color:var(--accent);font-size:13px;margin-right:12px}
+li strong{font-weight:500;display:block;overflow-wrap:anywhere}
+li button[data-active=true]{background:#fff1e6;border-color:#dfb299}
+li button.user b{color:#414c89}
+li button.user[data-active=true]{background:#edf0ff;border-color:#abb6e0}
+li button:hover{border-color:#d8d8e1}
+.tip{font-size:13px;margin-top:8px}
+#voices{margin:0 0 8px;display:block}
+footer{border-top:1px solid #c7c6d3;padding-top:16px;font-size:14px}
+footer p+p{margin-top:5px}
+@media(max-width:800px){
+ main{padding:18px 14px}
+ .layout{grid-template-columns:minmax(0,1fr);gap:18px;margin:18px 0}
+ nav{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+ nav button{display:block;text-align:left;font-size:14px;padding:8px 10px}
+ nav button span{display:none}
+ article{padding:18px 14px;border-radius:18px}
+ header{gap:9px;font-size:19px}
+ li button{grid-template-columns:36px 1fr;padding:9px 6px;font-size:15px}
+}
+a{color:#7d331e;text-underline-offset:3px}
+button:focus-visible,a:focus-visible{outline:3px solid #4956a0;outline-offset:2px}
+#fallback{display:none;color:#8b2e16}
+#fallback[data-failed]{display:block}
+#voices{letter-spacing:.02em}
+header{flex-wrap:wrap}
+header a{margin-left:auto;font-size:14px}
+#works{background:#ffffffba;display:grid;grid-template-columns:minmax(180px,29%) minmax(0,1fr);align-items:center;gap:26px;
+ margin:24px 0;border:1px solid #fff;border-radius:22px;padding:22px}
+#works img{width:100%;height:auto;border-radius:15px;display:block}
+#works h2{font-size:21px;margin:.1em 0 .4em}
+#works p{font-size:15px;line-height:1.75}
+#works audio{margin:12px 0 5px}
+#works summary{cursor:pointer;color:var(--accent);padding:8px 0}
+@media(max-width:620px){#works{grid-template-columns:1fr;gap:12px;padding:16px}#works img{max-width:260px;justify-self:center}}
+@media(max-width:430px){header a{margin:0 0 0 auto}header span{font-size:13px;padding-left:8px}li button{padding:8px 4px}li b{margin-right:6px}small{overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head><body>
+<main>
+<header><svg aria-hidden="true" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><path fill="#996043" d="M2 26 20 17 38 26 20 36Z"/><path fill="#14151c" d="m2 21 18-10 18 10-18 10z"/><path fill="#d29362" d="M2 19 20 9 38 19 20 29Z"/><path fill="#14151c" d="M2 14 20 4 38 14 20 24Z"/><path fill="#ffd3af" d="M2 12 20 2 38 12 20 22Z"/></svg>Strata Chat<span>Standard　会話例</span><a href="#about">収録方法</a></header>
+<noscript>字幕を表示するにはJavaScriptを有効にしてください。音声は <a href="01-start.mp3">挨拶</a>、<a href="02-flowers.mp3">花</a>、<a href="03-meeting.mp3">予定</a>、<a href="04-switch.mp3">割り込み</a>、<a href="05-flowers.mp3">別の声</a> からも聞けます。</noscript>
+<div class="layout">
+<nav aria-label="会話を選ぶ"></nav>
+<article><small id="voices"></small><h1 aria-live="polite"></h1><p id="summary"></p>
+<audio controls preload="metadata"></audio>
+<p class="tip" id="fallback" role="alert">音声を再生できません。<a id="direct" href="01-start.mp3">音声ファイルを開く</a></p>
+<ol aria-label="発言ごとの再生"></ol>
+<p class="tip">発言を選ぶと、その位置から聞けます。</p>
+</article></div>
+<section id="works" aria-labelledby="worksHeading">
+<img src="window.png" alt="窓辺の青い花瓶に白い花を飾った水彩画" width="384" height="384" loading="lazy">
+<div><small>「作成」で追加できる機能</small>
+<h2 id="worksHeading">一枚の絵と、10秒の歌</h2>
+<p>画像には「青い花瓶に活けた白いコスモス。窓辺、透明感のある水彩画。」と入力しました。4Bが描画用の英文を作り、Animaで描きました。</p>
+<p>歌の題材は「雨上がりに虹を見つけたカエル」です。4Bが歌詞と曲を作り、ユイの声で歌っています。</p>
+<audio id="afterRain" controls preload="none" src="after-rain.mp3" aria-label="雨上がりの虹を再生"></audio>
+<details><summary>歌詞と作成条件</summary>
+<p>雨上がり虹見つけた<br>カエルが笑って歌う<br>一瞬の気持ち</p>
+<p>会話モデルは手元のQwen3.5 4B HauhauCS Aggressive Q4_K_Mです。画像はAnima Turbo v1.2b、384 × 384、8ステップ、シード1758、CPU。歌はピアノバラード、IrodoriとWORLD。試聴用にOpusをMP3に変換しました。</p>
+</details></div></section>
+<footer id="about">
+<p>マイクを使わず、Irodoriが読み上げた日本語をHaasで認識しました。返答もIrodoriで読み上げています。会話モデルは別PCの LM Studio で動かした Qwen3.5 4B HauhauCS です。予定の確認と計算は手元のPCが担当しました。</p>
+<p>試験時の再生時刻に合わせ、入力と返答を一つのMP3にまとめました。待ち時間はこの試験での値です。割り込みの例では再生を止めた位置で応答を切り、音が重なるため全体の音量を下げました。入力の字幕は合成に使った原文です。室内の録音は使っていません。</p>
+</footer>
+</main>
+<script>
+'use strict';
+const clips=[
+  {
+    "actor": "kei",
+    "file": "01-start.mp3",
+    "title": "最初のひと言",
+    "summary": "声の確認から、ふだんの挨拶へ。",
+    "length": 11.745,
+    "captions": [
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 0,
+        "end": 2840,
+        "text": "もしもし、聞こえてますか？",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 5897,
+        "end": 7697,
+        "text": "うん、聞こえてるよ。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 8112,
+        "end": 9712,
+        "text": "はい、こんにちは。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 10785,
+        "end": 11745,
+        "text": "こんにちは。",
+        "cut": false
+      }
+    ]
+  },
+  {
+    "actor": "kei",
+    "file": "02-flowers.mp3",
+    "title": "咲いた花の色",
+    "summary": "庭に咲いたチューリップの話をして、色を聞き返します。",
+    "length": 23.164,
+    "captions": [
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 0,
+        "end": 4480,
+        "text": "今日、庭に植えたチューリップが初めて咲いたんだ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 6124,
+        "end": 8084,
+        "text": "チューリップが咲いてたんだね。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 8539,
+        "end": 12259,
+        "text": "うん。赤と黄色が一本ずつ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 14210,
+        "end": 17570,
+        "text": "赤と黄色のチューリップ、綺麗だね。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 18018,
+        "end": 20698,
+        "text": "どんな色が咲いたって言ったっけ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 21964,
+        "end": 23164,
+        "text": "赤と黄色。",
+        "cut": false
+      }
+    ]
+  },
+  {
+    "actor": "yui",
+    "file": "03-meeting.mp3",
+    "title": "待ち合わせの訂正",
+    "summary": "時刻を残し、駅の北口を南口に訂正します。",
+    "length": 27.437,
+    "captions": [
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 0,
+        "end": 4640,
+        "text": "今度の待ち合わせは、明日の午後二時に駅の北口だよ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Strata Chat · 予定",
+        "start": 5833,
+        "end": 10033,
+        "text": "待ち合わせは明日、午後2時、駅の北口です。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 10492,
+        "end": 13612,
+        "text": "いや、北口じゃなくて、南口ね。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Strata Chat · 予定",
+        "start": 15327,
+        "end": 19647,
+        "text": "待ち合わせは明日、午後2時、駅の南口です。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 20097,
+        "end": 23577,
+        "text": "待ち合わせは、何時に、どこだったっけ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Strata Chat · 予定",
+        "start": 24597,
+        "end": 27437,
+        "text": "午後2時、駅の南口です。",
+        "cut": false
+      }
+    ]
+  },
+  {
+    "actor": "kei",
+    "file": "04-switch.mp3",
+    "title": "案内の途中で割り込む",
+    "summary": "京都の案内を途中で止めて「七かける八は？」と尋ねます。",
+    "length": 15.984,
+    "captions": [
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 0,
+        "end": 6360,
+        "text": "京都の観光名所を三つ、選んだ理由もつけて紹介してください。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 9188,
+        "end": 10757,
+        "text": "（説明の途中で停止）",
+        "cut": true
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 9604,
+        "end": 13764,
+        "text": "待って、やっぱり、七かける八は？",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Strata Chat · 計算",
+        "start": 14784,
+        "end": 15984,
+        "text": "56です。",
+        "cut": false
+      }
+    ]
+  },
+  {
+    "actor": "yui",
+    "file": "05-flowers.mp3",
+    "title": "別の声で同じ会話",
+    "summary": "ケイと同じ台本をユイの声で読むと、4Bの返し方も少し変わりました。",
+    "length": 21.567,
+    "captions": [
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 0,
+        "end": 3760,
+        "text": "今日、庭に植えたチューリップが初めて咲いたんだ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 4967,
+        "end": 6047,
+        "text": "素敵だね。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 6488,
+        "end": 9568,
+        "text": "うん。赤と黄色が一本ずつ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 11613,
+        "end": 14333,
+        "text": "赤と黄色、鮮やかだね。",
+        "cut": false
+      },
+      {
+        "role": "入力",
+        "source": "Irodori",
+        "start": 14767,
+        "end": 17007,
+        "text": "どんな色が咲いたって言ったっけ。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 18481,
+        "end": 19681,
+        "text": "赤と黄色。",
+        "cut": false
+      },
+      {
+        "role": "ユイ",
+        "source": "Qwen3.5 4B",
+        "start": 19967,
+        "end": 21567,
+        "text": "一本ずつ咲いた。",
+        "cut": false
+      }
+    ]
+  }
+];
+const $=q=>document.querySelector(q),player=$('audio'),nav=$('nav'),list=$('ol');
+const song=$('#afterRain');
+player.addEventListener('play',()=>song.pause());
+song.addEventListener('play',()=>player.pause());
+const lines=()=>Array.from(list.querySelectorAll('button'));
+function add(parent,tag,text){
+ const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
+}
+const time=s=>Math.trunc(s/60)+'分'+String(Math.trunc(s)%60).padStart(2,'0')+'秒';
+function select(i){
+ const clip=clips[i];
+ $('#fallback').removeAttribute('data-failed');$('#direct').href=clip.file;
+ [...nav.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)));
+ player.pause();player.src=clip.file;player.setAttribute('aria-label',clip.title);
+ $('h1').textContent=clip.title;$('#summary').textContent=clip.summary;
+ $('#voices').textContent='入力は'+(clip.actor==='kei'?'ケイ':'ユイ')+'　／　返答はユイ';
+ list.replaceChildren();
+ for(const line of clip.captions){
+  const b=add(add(list,'li',''),'button','');
+  b.className=line.role==='入力'?'user':'ai';
+  b.dataset.start=line.start;b.dataset.end=line.end;
+  add(b,'time','0:'+String(Math.trunc(line.start/1000)).padStart(2,'0'));
+  const label=add(b,'span','');add(label,'b',line.role);add(label,'small',line.source);add(label,'strong',line.text);
+  b.onclick=()=>{player.currentTime=line.start/1000;player.play().catch(e=>{if(e.name!=='AbortError')$('#fallback').setAttribute('data-failed','')})};
+ }
+}
+clips.forEach((clip,i)=>{
+ const b=add(nav,'button','');add(b,'span',String(i+1).padStart(2,'0'));b.append(clip.title);
+ add(b,'span',time(Math.round(clip.length)).replace('0分',''));
+ b.onclick=()=>select(i);
+});
+function paint(){const ms=player.currentTime*1000;for(const line of lines())line.dataset.active=String(!player.paused&&ms>=+line.dataset.start&&ms<+line.dataset.end)}
+for(const e of ['play','timeupdate','pause','seeked','ended'])player.addEventListener(e,paint);
+player.addEventListener('error',()=>$('#fallback').setAttribute('data-failed',''));
+select(0);
+</script>
+</body>
+</html>

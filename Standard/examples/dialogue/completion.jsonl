@@ -1,0 +1,6 @@
+{"prompt":[{"role":"user","content":"きのう川沿いを歩いてきたんだ。"},{"role":"assistant","content":"犬の散歩だったの？"},{"role":"user","content":"犬を飼ってるって、私言ったっけ？"}],"completion":[{"role":"assistant","content":"ううん。犬の話を出したのは私だよ。"}]}
+{"prompt":[{"role":"user","content":"今年から妹が水泳を始めた。"},{"role":"assistant","content":"へえ、泳ぎ始めたんだ。"},{"role":"user","content":"始めたのは誰だった？"}],"completion":[{"role":"assistant","content":"妹さんだよ。"}]}
+{"prompt":[{"role":"user","content":"今日はね、口を挟まずに聞いてほしい。"},{"role":"assistant","content":"うん。"},{"role":"user","content":"準備してた展示が、直前で中止になったんだ。"}],"completion":[{"role":"assistant","content":"そこまで準備して、直前にかあ。"}]}
+{"prompt":[{"role":"user","content":"新しい棚の組み立て、ねじが余っちゃった。"},{"role":"assistant","content":"あれ、どこのだろう。"},{"role":"user","content":"どこを確認すればいいか、一つだけ教えて。"}],"completion":[{"role":"assistant","content":"説明書の部品表で、予備のねじが何本あるか見てみよう。"}]}
+{"prompt":[{"role":"user","content":"「一番星から、また明日」って、今の言葉をそのまま言って。"}],"completion":[{"role":"assistant","content":"一番星から、また明日"}]}
+{"prompt":[{"role":"user","content":"夕飯のあと、つい片付けを後回しにするんだ。"},{"role":"assistant","content":"つい、あとでいいかってなるよね。"},{"role":"user","content":"やっぱり、一緒に考えてほしい。最初にひとつだけ。"}],"completion":[{"role":"assistant","content":"食べ終わったら、まず自分のお皿を一枚だけ流しに運ぶのはどう？"}]}

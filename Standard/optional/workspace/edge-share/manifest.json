@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Strata Chat Standard に共有",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuOAz5XLNB6kHprZG2jOCpfHhHCqDIrUy2Dao56DsxYtaSIzwbTE7fv8U9v0MyJJxicf3w++z7e5Idav3FnUPF3N5+mqeJhMFttjeEEi0Z+4yzNrULM7bA+oWyPm09Zq2qB/Yc2hhSDTAW0DRwtN1EdJeR4sGt0J0jCVjqu3OrZl+MQ7d4xF9U+J3QNy6jc6W/W9fVhNsNWIQuUZFsmkDhaVYViaeeiZGUplFKNeNogZt9i1XRakcFYhXlHJ6iw/nLmptb0N+icjq5Z9xGveK2mXytCv5OAVLdsiA4wX2vIOYeq/4LYaNfKu4t1alTcFD9D7ERTBri2AWNN6yNorm+QIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "選択範囲または本文を共有・もう一度押して停止"
+  }
+}

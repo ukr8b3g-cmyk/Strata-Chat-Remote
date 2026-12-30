@@ -1,0 +1,23 @@
+{
+  "format": "strata-companion-preset/1",
+  "id": "standard",
+  "title": "Standard",
+  "summary": "VRAM 8GB級を想定した検証用です。8GB以下での動作は未確認です。",
+  "roles": {
+    "llm": "qwen35-4b",
+    "asr": "haas15-q4",
+    "tts": "irodori-v5"
+  },
+  "settings": {
+    "avatarStyle": "small",
+    "talkPace": "auto",
+    "talkMode": "duplex",
+    "holdVoice": true,
+    "ttsPurgeEnabled": true,
+    "ttsPurgeSeconds": 20,
+    "meguru": true,
+    "backchannel": "natural",
+    "turnPrediction": "off",
+    "profileParallel": true
+  }
+}

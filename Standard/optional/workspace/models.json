@@ -1,0 +1,121 @@
+{
+  "format": "strata-companion-models/1",
+  "description": "常用版で使う構成候補。bytes は重み単体のファイルサイズで、VRAM の必要量とは異なります。license は各配布元での表示です。プログラム、音声素材、配布条件は個別に確認してください。",
+  "measurements": {
+    "localJP": {
+      "device": "GeForce RTX 5060 Ti 16 GB",
+      "context": 4096,
+      "thinking": false,
+      "source": "README.md#このpcで使うモデルの選び方",
+      "method": "常用版の既存比較。日本語60問、画像6枚×4項目を各3回。速度は長文生成の中央値。VRAM はPC全体の増加量。"
+    }
+  },
+  "models": {
+    "gemma4-12b-ja": {
+      "role": "llm",
+      "label": "Gemma 4 12B",
+      "aliases": [
+        "gemma4-12b-qat-uncensored-hauhaucs-balanced@q4_k_m",
+        "gemma4-12b-qat-uncensored-hauhaucs-balanced"
+      ],
+      "variant": "HauhauCS Balanced QAT Q4_K_M",
+      "bytes": 7381381760,
+      "visionProjectorBytes": 175115264,
+      "license": "gemma",
+      "source": "https://huggingface.co/HauhauCS/Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced",
+      "basis": "https://huggingface.co/google/gemma-4-12B-it",
+      "status": "日本語会話の推奨。派生版で計測。",
+      "result": {
+        "run": "localJP",
+        "japaneseOf180": 129,
+        "visionOf72": 51,
+        "tokensPerSecond": 46.3,
+        "deltaGiB": 8.03
+      }
+    },
+    "qwen35-4b": {
+      "role": "llm",
+      "label": "Qwen3.5 4B",
+      "aliases": [
+        "qwen3.5-4b-uncensored-hauhaucs-aggressive@q4_k_m",
+        "qwen3.5-4b-uncensored-hauhaucs-aggressive"
+      ],
+      "variant": "HauhauCS Aggressive Q4_K_M",
+      "bytes": 2707513696,
+      "visionProjectorBytes": 675568768,
+      "license": "apache-2.0",
+      "source": "https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive",
+      "basis": "https://huggingface.co/Qwen/Qwen3.5-4B",
+      "status": "16GB機で計測。8GB機での動作は未検証。",
+      "result": {
+        "run": "localJP",
+        "japaneseOf180": 129,
+        "visionOf72": 27,
+        "tokensPerSecond": 110.4,
+        "deltaGiB": 4.2
+      }
+    },
+    "qwen35-2b": {
+      "role": "llm",
+      "label": "Qwen3.5 2B",
+      "aliases": [
+        "qwen3.5-2b@q4_k_s",
+        "qwen3.5-2b"
+      ],
+      "variant": "Unsloth Q4_K_S",
+      "bytes": 1217757440,
+      "license": "apache-2.0",
+      "source": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+      "basis": "https://huggingface.co/Qwen/Qwen3.5-2B",
+      "status": "軽量構成の候補。CPUのみでの総合評価は未実施。"
+    },
+    "haas15-q4": {
+      "role": "asr",
+      "label": "Haas v1.5 Q4_K",
+      "engine": "haas15_q4",
+      "variant": "616M ja Q4_K CPU",
+      "bytes": 353485888,
+      "license": "apache-2.0",
+      "source": "https://huggingface.co/Holy-fox/haas-ja-v1.5-GGUF",
+      "status": "常用版の標準音声認識"
+    },
+    "haas15-q8": {
+      "role": "asr",
+      "label": "Haas v1.5 Q8_0",
+      "engine": "haas15_q8",
+      "variant": "616M ja Q8_0 CPU",
+      "bytes": 657966144,
+      "license": "apache-2.0",
+      "source": "https://huggingface.co/Holy-fox/haas-ja-v1.5-GGUF",
+      "status": "比較用の音声認識"
+    },
+    "irodori-v5": {
+      "role": "tts",
+      "label": "Irodori v5 CPU",
+      "engine": "cpu_balance",
+      "variant": "Small PDD4 Q8_0 48 kHz",
+      "bytes": 1759757216,
+      "license": "mit",
+      "source": "https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF",
+      "status": "常用版の標準読み上げ。エンジンと素材の条件は native/NOTICE.md を参照。"
+    },
+    "meguru-30m": {
+      "role": "social",
+      "label": "Meguru 30M",
+      "variant": "ONNX INT8",
+      "bytes": 40834114,
+      "license": "mit",
+      "source": "https://huggingface.co/alfredplpl/Meguru-30M",
+      "status": "短い応答用。既存の重みと常用版の返答候補を使用。"
+    },
+    "maai-vap": {
+      "role": "turn",
+      "label": "MaAI VAP v3",
+      "variant": "Japanese Kyoto Medium MC F32",
+      "bytes": 235793440,
+      "license": "MIT / CC BY 4.0（構成別）",
+      "source": "https://huggingface.co/maai-kyoto/vap_jp_kyoto",
+      "status": "予測は任意。初期状態はオフ。帰属は native/maai-vap/NOTICE.ja.md を参照。"
+    }
+  }
+}

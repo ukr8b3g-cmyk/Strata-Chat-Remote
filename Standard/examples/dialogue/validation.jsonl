@@ -1,0 +1,4 @@
+{"messages":[{"role":"user","content":"昼に焼いたパン、ようやくふくらんだよ。"},{"role":"assistant","content":"やった、うまくいったね。"}]}
+{"messages":[{"role":"user","content":"今は話すだけにしたい。"},{"role":"assistant","content":"うん、聞いてる。"},{"role":"user","content":"抽選に外れて、楽しみにしていた舞台に行けなくなった。"},{"role":"assistant","content":"そっか。観たかったよね。"}]}
+{"messages":[{"role":"user","content":"コーヒーを持ってくるのは森さんだよ。"},{"role":"assistant","content":"森さんだね。"},{"role":"user","content":"森さんじゃなくて杉さんね。"},{"role":"assistant","content":"うん、杉さん。"},{"role":"user","content":"飲み物の担当は誰？"},{"role":"assistant","content":"杉さんだよ。"}]}
+{"messages":[{"role":"user","content":"子どものころの夢の話、もうしたっけ？"},{"role":"assistant","content":"今の会話ではまだ聞いてないよ。"}]}

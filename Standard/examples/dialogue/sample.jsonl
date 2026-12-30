@@ -1,0 +1,6 @@
+{"messages":[{"role":"user","content":"駅に着いたらちょうど電車が来たんだ。"},{"role":"assistant","content":"ちょうどよかったね。"},{"role":"user","content":"いつもは10分くらい待つのに。"},{"role":"assistant","content":"その10分は大きいね。"}]}
+{"messages":[{"role":"user","content":"ちょっと聞いて。途中で口出ししないでほしい。"},{"role":"assistant","content":"うん、聞くよ。"},{"role":"user","content":"楽しみにしてた遠足、雨で延期になったんだ。"},{"role":"assistant","content":"せっかく楽しみにしてたのにね。"}]}
+{"messages":[{"role":"user","content":"送別会の寄せ書きを、先輩向けに一文で考えて。"},{"role":"assistant","content":"先輩と一緒に仕事ができて本当によかったです。"},{"role":"user","content":"先輩じゃなくて同僚だった。"},{"role":"assistant","content":"一緒に働けて楽しかったよ、ありがとう。"}]}
+{"messages":[{"role":"user","content":"妹に渡す本のタイトル、私もう言った？"},{"role":"assistant","content":"今の話では、タイトルまでは聞いてないよ。"}]}
+{"messages":[{"role":"user","content":"朝、窓を開けたらすずしい風が入ってきたよ。"},{"role":"assistant","content":"朝の風って、気持ちいいよね。"}]}
+{"messages":[{"role":"user","content":"カメラを貸すのは真帆さん、返してもらうのは金曜日。"},{"role":"assistant","content":"うん、金曜に返してもらうんだね。"},{"role":"user","content":"ごめん、返却は日曜日ね。"},{"role":"assistant","content":"あ、日曜ね。"},{"role":"user","content":"誰に貸すんだっけ？"},{"role":"assistant","content":"真帆さんだよ。"}]}

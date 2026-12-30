@@ -1,0 +1,20 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>はじめに · Strata Chat Standard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f4;color:#192f39;font:16px/1.85 "Yu Gothic UI",Meiryo,sans-serif}main{max-width:770px;margin:auto;padding:6vh 5vw}header{display:flex;align-items:center;gap:18px}img{width:72px}h1,h2,p{margin:0 0 10px}h1{line-height:1.3;font-size:clamp(24px,5vw,34px);margin:0}small,a{color:#1c6162}h2{font-size:19px;margin-top:26px}section{padding:18px 24px;background:white;border-radius:16px;margin-top:24px;border:1px solid #d7e3e1}section h2{margin-top:0}p:last-child{margin:0}a{display:inline-block;margin:0 16px 5px 0}b{color:#154f50}
+</style>
+<main><header><img id="moon" alt="" src="app/desktop/moon.png" onerror="this.onerror=null;this.src='desktop/moon.png';window.sourceLayout=true"><div><small>Windows x64 ・ Standard</small><h1>Strata Chat</h1></div></header>
+<section><h2>三日月のアイコンから起動します</h2>
+<p>ZIPをすべて展開し、このページと同じ場所にある <b>Strata Chat.exe</b> をダブルクリックします。ブラウザーが開いたら、初回セットアップで接続方法を選びます。</p>
+<p>「設定」→「外観」でデスクトップにショートカットを作れます。フォルダーを移動するときは、EXEと一緒に全体を移動してください。</p></section>
+<h2>最初に試すには</h2>
+<p><b>このPCだけで始める</b>　モデルをお持ちでなければ、まず Standard 4B（本体約2.71 GB）を選びます。別途、処理エンジンや音声など選んだ機能の取得量が表示されます。確認後に「準備して使う」を押してください。</p>
+<p><b>ローカル／リモート</b>　起動済みの LM Studio や Ollama を使う場合は、同じPCか別PCかを選び、モデル一覧を取得します。</p>
+<p><b>音声だけ試す</b>　「LLMなしで音声を試す」で合成音声を使えます。未導入の音声モデルは合計約2.11 GBです。</p>
+<p><b>内蔵モデルの処理先</b>　自動では導入済みのCUDA、Vulkan（約31.2 MB）、CPU（約27.8 MB）の順に試します。使用中の処理先は会話画面の上部に表示されます。</p>
+<h2>次回から</h2>
+<p>設定はこのフォルダーの data に保存されます。「前回の接続で再開」で前回のモデルに接続します。「設定」→「記憶」→「起動時の接続」で自動復元も選べます。認証キーは保存しません。声や語尾は「設定」→「読み上げ」で変更できます。</p>
+<p>終了は画面右上の電源ボタンから。タブを閉じただけなら、もう一度アイコンを開くと起動済みの画面に戻れます。</p>
+<a href="app/docs/human/START.md">操作マニュアル</a><a href="app/docs/demo/index.html">会話の音声例</a><a href="app/docs/llm/INSTRUCTIONS.md">AI向け改造手順</a>
+<script>function fixPaths(){if(window.sourceLayout)document.querySelectorAll('a').forEach(a=>a.setAttribute('href',a.getAttribute('href').replace(/^app\//,'')))}fixPaths();window.addEventListener('load',fixPaths)</script>
+</main></html>

@@ -1,0 +1,23 @@
+{
+  "format": "strata-companion-preset/1",
+  "id": "lite",
+  "title": "Lite",
+  "summary": "CPU中心の候補です。音声は必要になったときに準備します。初回の読み上げに時間がかかる場合があります。",
+  "roles": {
+    "llm": "qwen35-2b",
+    "asr": "haas15-q4",
+    "tts": "irodori-v5"
+  },
+  "settings": {
+    "avatarStyle": "small",
+    "talkPace": "auto",
+    "talkMode": "interrupt",
+    "holdVoice": false,
+    "ttsPurgeEnabled": true,
+    "ttsPurgeSeconds": 10,
+    "meguru": false,
+    "backchannel": "off",
+    "turnPrediction": "off",
+    "profileParallel": false
+  }
+}

@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "name": "Strata Chat Standard",
+  "status": "local-template",
+  "language": "ja-JP",
+  "platform": "Windows x64",
+  "entry": "Strata Chat.exe",
+  "sourceEntry": "Start.cmd",
+  "desktop": "core/windows_start.py",
+  "characterProfiles": "presets/characters.json",
+  "manual": "docs/human/START.md",
+  "architecture": "ARCHITECTURE.md",
+  "instructions": "docs/llm/INSTRUCTIONS.md",
+  "recipes": "docs/llm/RECIPES.md",
+  "profile": "presets/standard.json",
+  "profilePolicy": {
+    "recommendations": [
+      "Light",
+      "Standard",
+      "Advanced"
+    ],
+    "additionalRecommendation": "Strata",
+    "selection": "advisory-only",
+    "variation": [
+      "recommendedLLM"
+    ],
+    "sharedDefaults": "presets/standard.json#shared"
+  },
+  "modelCatalog": "models.json",
+  "downloads": "downloads.json",
+  "modules": {
+    "localServer": "app.py",
+    "settings": "core/config.py",
+    "audio": "desktop/speech.js",
+    "input": "desktop/mic.js",
+    "asr": "adapters/haas.py",
+    "reading": [
+      "adapters/japanese_reading.py",
+      "adapters/reading_engine.py",
+      "adapters/mecari_worker.py"
+    ],
+    "turns": "core/turns.js",
+    "duplex": "core/duplex.js",
+    "context": "core/voice_context.js",
+    "agenda": "core/agenda.py",
+    "history": "core/history.py",
+    "dialogue": "core/dialogue.py",
+    "social": "core/social.py",
+    "userConfirmation": "core/confirmed.py",
+    "explicitChoice": "core/choices.py",
+    "llm": "adapters/llm.py",
+    "tts": "adapters/irodori.py",
+    "speech": "core/speech.py",
+    "avatar": [
+      "assets/avatar.png",
+      "desktop/app.js"
+    ],
+    "ui": [
+      "desktop/index.html",
+      "desktop/style.css",
+      "desktop/app.js",
+      "desktop/preferences.js",
+      "desktop/remote.js",
+      "desktop/setup.js"
+    ],
+    "conversation": "core/social.py",
+    "webSearch": "core/web_search.py",
+    "comparison": "core/choices.py",
+    "confirmation": "core/confirmed.py",
+    "clock": "core/clock.js",
+    "localStrata": "adapters/local_strata.py",
+    "builtin": [
+      "core/standalone.py",
+      "desktop/setup.js"
+    ],
+    "generation": "core/generation.py",
+    "vision": "core/vision.py",
+    "voices": "core/voice_library.py",
+    "study": "core/study.py",
+    "localFiles": "core/model_files.py",
+    "voiceActions": ["desktop/skills.js", "desktop/voice_actions.js", "core/voice_actions.py"],
+    "initiative": ["core/initiative.py", "optional/workspace/eco_rules.js", "optional/workspace/backchannel.js"],
+    "research": ["core/web_search.py", "optional/workspace/agent_loop.py"],
+    "detailBridge": ["desktop/companion.js", "core/extended_voice.py"],
+    "workspace": [
+      "core/workspace.py",
+      "optional/workspace/host.py",
+      "optional/workspace/app.py",
+      "optional/workspace/index.html"
+    ]
+  },
+  "optional": {
+    "offlineDialogueExperiment": {
+      "enabledByDefault": false,
+      "desktopLoadsAdapters": true,
+      "application": "explicit selection, verified local standardLLM only, next start",
+      "manual": "docs/llm/OUTPUT_LORA.md",
+      "model": "downloads.json#standardLLM",
+      "algorithm": "frozen GGUF output projection, SFT and DPO",
+      "training": "optional/training/fit.py",
+      "comparison": "optional/training/evaluate.py",
+      "listening": "tests/listening.py",
+      "microphone": false,
+      "usesAppHistory": false
+    },
+    "creation": {
+      "manual": "docs/human/CREATE.md",
+      "integration": "docs/llm/DAILY.md",
+      "image": false,
+      "song": false,
+      "device": "cpu",
+      "client": "desktop/creation.js",
+      "service": "optional/creation/service.py",
+      "components": "optional/creation/components.json",
+      "imageEngine": "optional/creation/art_engine.py",
+      "singingEngine": "optional/creation/sing_engine.py",
+      "automaticDownloads": false,
+      "sendHistory": false
+    },
+    "remoteSwitch": {
+      "client": "desktop/remote.js",
+      "server": "optional/strata_switch/control.py",
+      "windowsProfile": "optional/strata_switch/registered.py",
+      "helper": "optional/strata_switch/StrataModelSwitch-LAN.exe",
+      "transport": "optional/strata_switch/switch_client.py",
+      "manual": "docs/human/REMOTE.md",
+      "allowAutomaticActions": false
+    },
+    "meguru": {
+      "worker": "optional/meguru/worker.py",
+      "installer": "Install-Meguru.cmd",
+      "packages": "optional/meguru/requirements.txt",
+      "enabledBy": "shared.meguru",
+      "route": "greetings-only",
+      "fallback": "llm"
+    }
+  },
+  "operations": {
+    "check": "Check-Standard.cmd --quiet",
+    "models": "Prepare-Voice.cmd",
+    "newVoice": "Make-Voice.cmd",
+    "test": "runtime/python.exe -I -B -X utf8 tests/test_standard.py",
+    "turnTest": "node tests/turns.cjs",
+    "conversationTest": "runtime/python.exe -I -B -X utf8 -m unittest tests.test_preview tests.test_schedule_math tests.test_purchases",
+    "skillsTest": "node tests/skills.cjs",
+    "uiTest": "node tests/ui.cjs",
+    "localArchive": "runtime/python.exe -I -B -X utf8 tools/build_template.py",
+    "checkTrainingData": "runtime/python.exe -I -B -X utf8 tools/verify_dialogue.py examples/dialogue/sample.jsonl examples/dialogue/validation.jsonl",
+    "checkDialogueExamples": "runtime/python.exe -I -B -X utf8 examples/dialogue/check_examples.py",
+    "listDialogueInputs": "runtime/python.exe -I -B -X utf8 examples/dialogue/check_examples.py --inputs",
+    "workspace": "Start-Workspace.cmd"
+  },
+  "storage": {
+    "database": "data/standard.sqlite3",
+    "scope": [
+      "protocol",
+      "host",
+      "port",
+      "tls",
+      "model"
+    ],
+    "persistAudio": false,
+    "persistApiKey": false,
+    "builtinScope": [
+      "builtin",
+      "sha256",
+      "modelId"
+    ],
+    "optionalLMStudioAliasScope": "catalogKey",
+    "autoTraining": false
+  },
+  "llmPolicy": {
+    "bundled": false,
+    "selectBeforeUse": true,
+    "allowLANByDefault": false,
+    "protocols": [
+      "lmstudio",
+      "ollama",
+      "strata",
+      "openai"
+    ],
+    "default": "lmstudio",
+    "manageModels": "explicit-confirmation-only",
+    "management": [
+      "GET /api/v0/models",
+      "POST /api/v1/models/load",
+      "POST /api/v1/models/unload",
+      "Strata Model Switch TCP 49375"
+    ],
+    "paths": [
+      "GET /api/v1/models",
+      "GET /v1/models",
+      "POST /v1/chat/completions",
+      "GET /api/tags",
+      "GET /api/ps",
+      "POST /api/chat"
+    ],
+    "connections": [
+      "builtin",
+      "local",
+      "lan"
+    ],
+    "nativeBinding": "127.0.0.1",
+    "builtinExecution": "CPU",
+    "builtinDownload": "downloads.json#standardLLM",
+    "notesToLANByDefault": false
+  },
+  "dialogueManual": "docs/human/CONVERSATION.md",
+  "additionalTraining": "docs/llm/TRAINING.md",
+  "trainingExample": "examples/dialogue/sample.jsonl",
+  "trainingValidation": "examples/dialogue/validation.jsonl",
+  "inferencePresets": "presets/gguf.json",
+  "listeningDemo": "docs/demo/index.html",
+  "dialogueQuality": "docs/llm/QUALITY.md",
+  "dialogueData": {
+    "manual": "examples/dialogue/README.md",
+    "sftLastTurn": "examples/dialogue/completion.jsonl",
+    "preference": "examples/dialogue/preference.jsonl",
+    "practice": "examples/dialogue/practice.jsonl",
+    "evaluationOnly": "examples/dialogue/quality.jsonl",
+    "trainingInputExcluded": [
+      "examples/dialogue/validation.jsonl",
+      "examples/dialogue/quality.jsonl"
+    ],
+    "usesAppHistory": false
+  },
+  "localDevices": {
+    "default": "auto",
+    "auto": [
+      "cuda",
+      "vulkan",
+      "cpu"
+    ],
+    "manual": [
+      "cpu",
+      "cuda",
+      "vulkan"
+    ]
+  },
+  "workspaceGuide": "docs/human/WORKSPACE.md",
+  "voiceGuide": "docs/human/VOICE_TASKS.md",
+  "skillExample": "examples/skills/strata-voice-command/SKILL.md"
+}

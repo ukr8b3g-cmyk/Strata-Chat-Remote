@@ -1,0 +1,126 @@
+{
+  "asr": {
+    "label": "Haas-ja v1.5 616M Q4_K",
+    "file": "models/asr/Haas-616M-ja-v1.5-Q4_K.gguf"
+  },
+  "tts": {
+    "label": "Irodori v5 Small PDD4 Q8_0",
+    "file": "models/tts/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+    "decoder": "w768-48k"
+  },
+  "voices": [
+    {
+      "id": "miu",
+      "name": "ミュー",
+      "file": "assets/voices/miu.voice.gguf",
+      "sha256": "431a002d1795823ec3da7ccd12da5a6c1a705290aeb19961794c52294a955d1a",
+      "gender": "female",
+      "hint": "穏やかで少しお茶目"
+    },
+    {
+      "id": "yui",
+      "name": "ユイ",
+      "file": "assets/voices/yui.voice.gguf",
+      "sha256": "b27de9a1e34292ba32463949020dfef72ed85d23667dca662f3447727b6de146",
+      "gender": "female",
+      "hint": "透明感があり、少しお茶目"
+    },
+    {
+      "id": "little",
+      "name": "ヒナ",
+      "file": "assets/voices/little.voice.gguf",
+      "sha256": "262a90ee03d3405d61a2201cd9b5b1c7840793c33c86f58d8d93aa4ae40af277",
+      "gender": "female",
+      "hint": "明るく元気"
+    },
+    {
+      "id": "nanoda",
+      "name": "スズ",
+      "file": "assets/voices/nanoda.voice.gguf",
+      "sha256": "84cff56edfd8ccd98f221282c5398528eaa7c4984e1e4e541f3eb86c262ebd52",
+      "gender": "female",
+      "hint": "無邪気でかわいい"
+    },
+    {
+      "id": "rin",
+      "name": "リン",
+      "file": "assets/voices/rin.voice.gguf",
+      "sha256": "b8ed43343bc7a5d39491e706d510ba7898ca565eb86943b433d973961da40378",
+      "gender": "female",
+      "hint": "元気なアル口調"
+    },
+    {
+      "id": "emma",
+      "name": "エマ",
+      "file": "assets/voices/emma.voice.gguf",
+      "sha256": "738998972a944af13a4a89166924e72fd4026753c189cc37f740a0ec5d5c14f7",
+      "gender": "female",
+      "hint": "英語なまり"
+    },
+    {
+      "id": "hakata",
+      "name": "コハル",
+      "file": "assets/voices/hakata.voice.gguf",
+      "sha256": "35404a95f373b3c220128cf16315257096e206aeb8d5a01f2b00b3f107d6f612",
+      "gender": "female",
+      "hint": "博多弁"
+    },
+    {
+      "id": "osaka",
+      "name": "アカリ",
+      "file": "assets/voices/osaka.voice.gguf",
+      "sha256": "c885c6ab9bbb9a9ea16e68d908eee45e2c8bb7e07fe27e1086f4e820f2604100",
+      "gender": "female",
+      "hint": "大阪弁"
+    },
+    {
+      "id": "kei",
+      "name": "ケイ",
+      "file": "assets/voices/kei.voice.gguf",
+      "sha256": "81fe5f8fed0d8dd69a971de1b7da1afc88fdebea5c049430f562e006d2c1bd1b",
+      "gender": "male",
+      "hint": "英語なまり"
+    },
+    {
+      "id": "nobunaga",
+      "name": "ノブナガ",
+      "file": "assets/voices/nobunaga.voice.gguf",
+      "sha256": "0e39fbe33104458076c9338b32cf1214003d773d0a94816973835b53cc746282",
+      "gender": "male",
+      "hint": "戦国武将"
+    }
+  ],
+  "llm": {
+    "qwen35-4b": {
+      "label": "Qwen3.5 4B",
+      "aliases": [
+        "qwen3.5-4b-uncensored-hauhaucs-aggressive@q4_k_m",
+        "qwen3.5-4b-uncensored-hauhaucs-aggressive"
+      ],
+      "variant": "HauhauCS Aggressive Q4_K_M",
+      "bytes": 2707513696,
+      "source": "https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive"
+    },
+    "qwen35-2b": {
+      "label": "Qwen3.5 2B",
+      "variant": "日本語 iMatrix（1B級も選択可）",
+      "aliases": [
+        "qwen3.5-2b-ud-japanese-imatrix"
+      ]
+    },
+    "gemma4-12b": {
+      "label": "Gemma 4 12B",
+      "variant": "HauhauCS Balanced Q4_K_M",
+      "aliases": [
+        "gemma4-12b-qat-uncensored-hauhaucs-balanced@q4_k_m"
+      ]
+    },
+    "qwen4-35b": {
+      "label": "Qwen4 35B A3B",
+      "variant": "GSQ RCO Q4_K_S",
+      "aliases": [
+        "qwen4-35b-a3b-gsq-rco-q4_k_s-abliterated"
+      ]
+    }
+  }
+}
