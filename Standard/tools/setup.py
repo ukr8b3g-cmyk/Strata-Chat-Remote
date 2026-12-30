@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from urllib.request import Request, urlopen
+import threading
 from core.config import HOME as ROOT, ASR, TTS, metadata, digest, optional_ready
 
 
@@ -22,22 +22,11 @@ def obtain(path, asset):
         return
     if not asset["url"].startswith("https://huggingface.co/"):
         raise ValueError("取得元を確認してください。")
-    path.parent.mkdir(exist_ok=True, parents=True)
-    print("取得中", path.name, flush=True)
-    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        temp = Path(folder) / path.name
-        request = Request(asset["url"], headers={"User-Agent": "StrataChat-Standard"})
-        with urlopen(request, timeout=90) as response, temp.open("xb") as f:
-            if not response.url.startswith("https://"):
-                raise ValueError("HTTPS 接続を確認してください。")
-            while chunk := response.read(1024 * 1024):
-                f.write(chunk)
-                if f.tell() > asset["size"]:
-                    raise ValueError("取得したサイズを確認してください。")
-                print("\r%5.1f%%" % (100*f.tell()/asset["size"]), end="", flush=True)
-        print()
-        verify(temp, asset)
-        temp.rename(path)
+    from core.standalone import checked_download
+    def progress(label, name, done, total):
+        print(f"\r{label} {name} {100*done/total:5.1f}%", end="", flush=True)
+    checked_download(path, asset, threading.Event(), progress)
+    print()
 
 
 def install_optional(assets):

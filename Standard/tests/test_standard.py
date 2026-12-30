@@ -397,6 +397,51 @@ class Standard(unittest.TestCase):
         self.assertEqual(Endpoint.output_budget(config.tuning({"reasoning":"medium"})),2048)
         self.assertEqual(Endpoint.output_budget(config.tuning({"reasoning":"medium","maxTokens":333})),333)
 
+    def test_resume_download(self):
+        from core import standalone as native
+        from urllib.error import URLError, HTTPError
+        import io, hashlib, ssl, socket
+        with TemporaryDirectory() as d,patch.object(native,"ROOT",Path(d)):
+            dest=Path(d)/'voice.gguf'
+            url='https://huggingface.co/test/voice.gguf'
+            spec=dict(size=6,file=dest.name,url=url,sha=hashlib.sha256(b'abcdef').hexdigest())
+            def packet(data,status=200,span=''):
+                f=io.BytesIO(data)
+                f.url=url
+                f.status=status
+                f.headers={'Content-Range':span}
+                return f
+            cancel=threading.Event()
+            log=Mock()
+            def attempt(*responses):
+                with patch.object(native,'urlopen',side_effect=responses) as op, patch.object(cancel,'wait',return_value=False):
+                    native.checked_download(dest,spec,cancel,log)
+                    return [c.args[0].get_header('Range') for c in op.call_args_list]
+            self.assertEqual(attempt(URLError(socket.gaierror()),packet(b'abc'),packet(b'def',206,'bytes 3-5/6')),
+                             [None,None,'bytes=3-'])
+            self.assertEqual(dest.read_bytes(),b'abcdef')
+            dest.unlink()
+            self.assertEqual(attempt(packet(b'abc'),packet(b'abcdef')),[None,'bytes=3-'])
+            dest.unlink()
+            with self.assertRaisesRegex(ValueError,'再開位置'):
+                attempt(packet(b'ab'),packet(b'def',206,'bytes 3-5/6'))
+            self.assertFalse(dest.exists())
+            self.assertEqual(attempt(packet(b'cdef',206,'bytes 2-5/6')),['bytes=2-'])
+            dest.unlink()
+            self.assertEqual(attempt(packet(b'badbad'),packet(b'abcdef')),[None,None])
+            dest.unlink()
+            with self.assertRaisesRegex(ValueError,'証明書'):
+                attempt(URLError(ssl.SSLCertVerificationError()))
+            with self.assertRaisesRegex(ValueError,'404'):
+                attempt(HTTPError(url,404,'secret',{},None))
+            with self.assertRaisesRegex(ValueError,'名前解決'):
+                attempt(*([URLError(socket.gaierror())]*5))
+            with patch.object(native,'urlopen',return_value=packet(b'abc')),patch.object(cancel,'wait',return_value=True):
+                with self.assertRaises(InterruptedError):
+                    native.checked_download(dest,spec,cancel,log)
+            self.assertFalse(dest.exists())
+            self.assertEqual(attempt(packet(b'def',206,'bytes 3-5/6')),['bytes=3-'])
+
     def test_local_download_safety(self):
         from core import standalone as native
         import io

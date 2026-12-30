@@ -145,7 +145,7 @@ const LocalWizard=(()=>{
   }
   async function prepare(mode,existing=null){
     if(working)return;
-    working=true;voiceOnly=mode==='voice';refresh();
+    working=true;voiceOnly=mode==='voice';note('');refresh();
     $('installTitle').textContent=voiceOnly?'音声を準備':'このPCで会話モデルを準備';
     $('cancelInstall').disabled=true;
     updateProgress({label:'確認中…'});$('install').showModal();
@@ -169,7 +169,7 @@ const LocalWizard=(()=>{
       }else await useNative();
     }catch(e){
       if(!voiceOnly&&$('network').open)await open();
-      fail(e.message);
+      fail(e.message+(prepared?.phase==='error'&&!voiceOnly?' 「準備して使う」で再試行できます。':''));
     }finally{
       $('install').close();working=false;prepared=null;
       if($('network').open)refresh();

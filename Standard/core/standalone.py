@@ -6,13 +6,13 @@ import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import subprocess
 import tempfile
 import threading
 import time
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
+from .transfers import download, DownloadError, explain
 from zipfile import ZipFile, BadZipFile
 
 from adapters.llm import Endpoint
@@ -127,30 +127,7 @@ def checked_download(path, spec, cancel, update, *, offline=False):
     if offline:raise ValueError(path.name+" が未導入です。設定から準備してください。")
     if not spec["url"].startswith(("https://huggingface.co/","https://github.com/ggml-org/llama.cpp/releases/download/")):
         raise ValueError("取得元を確認してください。")
-    if shutil.disk_usage(path.parent).free < size:
-        raise ValueError("保存先の空き容量が足りません。")
-    update("取得先に接続中",path.name,0,size)
-    # A partial file never becomes a selectable GGUF or an executable.
-    with tempfile.TemporaryDirectory(dir=path.parent) as work:
-        partial=Path(work)/(path.name+".part")
-        req=Request(spec["url"],headers={"User-Agent":"Strata-Chat-Standard"})
-        dig=hashlib.sha256()
-        with urlopen(req,timeout=60) as response,partial.open("xb") as out:
-            if not response.url.startswith("https://"):
-                raise ValueError("HTTPS接続を確認してください。")
-            while chunk:=response.read(1024*1024):
-                if cancel.is_set():
-                    raise InterruptedError()
-                out.write(chunk)
-                dig.update(chunk)
-                if out.tell()>size:
-                    raise ValueError("取得したサイズが一致しません。")
-                update("ダウンロード中",path.name,out.tell(),size)
-        if partial.stat().st_size!=size or dig.hexdigest()!=spec["sha"]:
-            raise ValueError("取得したファイルを照合できません。時間をおいてもう一度お試しください。")
-        if cancel.is_set():
-            raise InterruptedError()
-        partial.rename(path)
+    download(path, spec, cancel, update, urlopen, fingerprint)
 
 
 def quick_vulkan(cfg):
@@ -402,7 +379,8 @@ class LocalSetup:
                 self.release()
                 if self.cancel.is_set():raise InterruptedError()
                 if str(exc).startswith("GPUでの読み込み"):stage="GPU割り当ての確認"
-                failures.append(mode.upper()+"の"+stage+"に失敗")
+                reason = "：" + str(exc) if isinstance(exc, DownloadError) else ""
+                failures.append(mode.upper()+"の"+stage+"に失敗"+reason)
                 self.update(failures[-1]+"。次の処理先を確認中",path.name)
 
     def prepare(self,mode,path,cfg,voice):
@@ -462,11 +440,13 @@ class LocalSetup:
             if self.cancel.is_set():
                 raise InterruptedError()
         except InterruptedError:
-            result=dict(phase="cancelled",label="準備を中止しました。照合済みのファイルは残ります。")
+            result=dict(phase="cancelled",label="準備を中止しました。取得済みのデータは次回も利用できます。")
         except ValueError as e:
             result=dict(phase="error",label=str(e))
-        except (OSError,http.client.HTTPException,BadZipFile):
-            result=dict(phase="error",label="ファイルを準備できません。通信、保存先と空き容量を確認してください。")
+        except BadZipFile:
+            result=dict(phase="error",label="内蔵エンジンのZIPを開けません。再取得してください。")
+        except (OSError,http.client.HTTPException) as exc:
+            result=dict(phase="error",label=explain(exc)[0])
         except Exception:
             result=dict(phase="error",label="準備に失敗しました。ファイルの形式と動作環境を確認してください。")
         finally:

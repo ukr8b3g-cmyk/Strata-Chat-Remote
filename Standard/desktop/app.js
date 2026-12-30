@@ -183,7 +183,9 @@ function refresh(){
   $('route').textContent=selection?routeText(selection):'接続先を選ぶ';
   $('connection').textContent=selection?.model||'未接続';
   $('connect').classList.toggle('connected',!!selection);
-  $('localNote').textContent=selection?(selection.lan?'別PCへ会話テキストを送信　':'このPCで処理　')+selection.url+(selection.layers?'　GPU '+selection.layers+'層':'')+(selection.fallback?'　'+selection.fallback:''):'音声と履歴はこのPCで処理';
+  const cpuSwitch=selection?.backend==='cpu'&&!!selection.fallback;
+  $('localNote').classList.toggle('cpuFallback',!!cpuSwitch);
+  $('localNote').textContent=cpuSwitch?'CPUに自動で切り替えました。'+selection.fallback+'　処理先は上部の接続設定から変更できます。':selection?(selection.lan?'別PCへ会話テキストを送信　':'このPCで処理　')+selection.url+(selection.layers?'　GPU '+selection.layers+'層':'')+(selection.fallback?'　'+selection.fallback:''):'音声と履歴はこのPCで処理';
   $('start').hidden=!!$('log').childElementCount;
   const first=info?.desktop&&!info.previous;
   $('start').querySelector('h2').textContent=selection?'会話を始めましょう':first?'初回セットアップ':'会話を始める';

@@ -1,4 +1,5 @@
 /data/
+*.part
 /out/
 /tests/results/
 /models/asr/*.gguf

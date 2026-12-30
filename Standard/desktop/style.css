@@ -612,6 +612,8 @@ body {isolation:isolate;position:relative}
 .findExisting {display:flex;gap:8px;flex-wrap:wrap}
 #nativeOptions button,#prepareVoiceSettings {font-size:13px;background:var(--soft);color:var(--accent);padding:7px 10px}
 #nativePath button {margin-top:6px}
+#localNote.cpuFallback {color:var(--warn);font-weight:600}
+#installFile,#installPhase,#nativeActive,#nativeError {overflow-wrap:anywhere}
 #installBar {width:100%;height:12px;accent-color:var(--accent)}
 #trialLines p {padding:10px 12px;background:var(--field);color:var(--white);border-radius:9px;font-size:16px}
 #trialLines b {display:block;color:var(--accent);font-size:12px}
