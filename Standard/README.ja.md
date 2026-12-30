@@ -1,4 +1,6 @@
-# Strata Chat Standard 日本語ガイド
+# Strata Chat 日本語ガイド
+
+Light・Standard・Advancedの違いは、推奨する会話モデル（LLM）だけです。音声認識、読み上げ、割り込み、記憶、アバター、追加機能は共通です。どの構成でも、あとから好きなLLMに切り替えられます。
 
 [日本語のREADME](README.md)に、必要なものと最初の会話までの手順があります。
 

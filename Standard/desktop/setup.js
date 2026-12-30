@@ -81,7 +81,7 @@ const LocalWizard=(()=>{
         });return b;
       }));
       const box=$('nativeFiles');box.replaceChildren();
-      if(!data.files.length)box.textContent='Standard 専用のGGUFはありません。';
+      if(!data.files.length)box.textContent='このアプリ専用のGGUFはありません。';
       for(const file of data.files){
         const row=document.createElement('div'),del=document.createElement('button');
         row.className='modelFile';row.append(file.path+'　'+size(file.size));

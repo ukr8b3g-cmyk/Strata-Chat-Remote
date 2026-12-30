@@ -1,30 +1,92 @@
-# Strata Chat Standard
+# Strata Chat
 
-[日本語で読む](README.ja.md) · [Japanese setup guide](Standard/docs/human/START.md) · [AI editing instructions](Standard/AGENTS.md)
+Windowsで動く日本語の音声会話アプリです。返事の途中で話しかけたり、一度伝えた予定を言い直したりできます。
 
-A Windows x64 template for spoken Japanese conversations. Run recognition and speech synthesis on your PC. Choose a built-in GGUF model, a local server or a second PC on your LAN.
+**Light・Standard・Advancedの違いは、推奨する会話モデル（LLM）だけです。** ダウンロードするZIPは一つ。音声認識、読み上げ、割り込み、記憶、アバター、画像や歌の作成機能は共通です。
 
-[Greeting](Standard/docs/demo/01-start.mp3) · [Memory correction](Standard/docs/demo/03-meeting.mp3) · [Interruption and arithmetic](Standard/docs/demo/04-switch.mp3) · [Male input](Standard/docs/demo/02-flowers.mp3) · [Female input](Standard/docs/demo/05-flowers.mp3)
+音声認識と読み上げは手元のPCで動きます。会話モデル（LLM）はZIPに含めていません。初回に推奨モデルを取得するか、普段使っているLLMに接続してください。
 
-[![Conversation in the Windows app](docs/standard-preview.jpg)](docs/standard-preview.mp4)
+**[Windows x64 版をダウンロード（59.3 MB）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.2/Strata-Chat-1.0.0-preview.2-Windows-x64.zip)**　[リリースと照合値](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/tag/v1.0.0-preview.2)　[English](README.en.md)
 
-[Watch the 106-second demo](docs/standard-preview.mp4). The screen recording is synchronized with synthetic input and output audio. Open docs/index.html locally for playback and chapter controls.
+[![声でミューに歌と画像を頼む様子。クリックで再生ページへ](docs/standard-preview.jpg)](https://ukr8b3g-cmyk.github.io/Strata-Chat-Remote/)
 
-## Try it
+**[動画を見る（1分7秒）・5つの会話例を聞く](https://ukr8b3g-cmyk.github.io/Strata-Chat-Remote/)**　[動画ファイル](docs/standard-preview.mp4)　[セットアップ](Standard/docs/human/START.md)
 
-[Download the Windows x64 preview](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.1/Strata-Chat-1.0.0-preview.1-Windows-x64.zip) · [SHA-256](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.1/Strata-Chat-1.0.0-preview.1-Windows-x64.zip.sha256)
+## 声で歌と絵を頼んでみる
 
-This is preview 1.0.0-preview.1. Use an AVX2 CPU and a recent Edge or Chrome. The old Remote installer does not install Standard.
+> 「今日はちょっと疲れたな。寝る前に何かほっとする話を一言お願い」
 
-1. Extract the portable ZIP (~59.3 MB) to a writable directory. Open `Strata Chat\Strata Chat.exe`. In a source checkout, open `Standard\Strata Chat.exe`.
-2. Choose **LLMなしで音声を試す** to test speech only (~2.11 GB). For recorded examples without models, open `app/docs/demo/index.html` in the portable folder or `Standard/docs/demo/index.html` in a checkout.
-3. Choose **このPCだけで始める** and **準備して使う** for built-in llama.cpp. The default 4B model, Vulkan, Haas and Irodori require about 4.85 GB of downloads when absent. Automatic mode tries installed CUDA, Vulkan and CPU in that order.
-4. Click **音声会話を始める** to talk. The default voice is ミュー. Use the power button to exit.
+> 「雨上がりの虹の歌を歌って」
 
-Web search starts enabled. Disable it and use the built-in model for offline chat after setup. Remote servers receive conversation text and relevant history. Keep your working folder private.
+> 「青空に大きな虹がかかっている花畑の画像を作成して」
 
-## Customize
+動画では、ミューが返事をしたあと、10秒の歌を歌い、虹のかかった花畑を描きます。途中で設定画面を開く必要はありません。撮影前に「作成」で画像と音楽を有効にしています。
 
-Light (Qwen3.5 2B Japanese iMatrix), Standard (Qwen3.5 4B HauhauCS) and Advanced (Gemma 4 12B HauhauCS) share the speech, turn-taking and memory components. LM Studio and Ollama can also serve other models. [Voice and avatar](Standard/docs/human/CUSTOMIZE.md) · [Optional image and song tools](Standard/docs/human/CREATE.md) · [Adapters](Standard/ARCHITECTURE.md) · [Porting](Standard/docs/llm/PORTABILITY.md)
+会話モデルは内蔵のQwen3.5 4B、画像生成はAnima Turbo、処理先はVulkanです。Irodoriで作ったケイの声を通常の会話画面に入力しました。歌と画像の生成待ちは一部短縮しています。
 
-Run `.\build.ps1` from the checkout root to build a portable preview in `Standard/out`. [Release checks](docs/RELEASE.md) · [Migration](Standard/docs/human/UPDATE.md) · [Code license](Standard/LICENSE) · [Third-party components and media](Standard/THIRD_PARTY.md)
+## 言い直しと割り込みを聞く
+
+[待ち合わせ場所を北口から南口に訂正する](Standard/docs/demo/03-meeting.mp3) ／ [京都の案内に割り込んで計算を頼む](Standard/docs/demo/04-switch.mp3)
+
+## 会話のどこを調整したか
+
+「少し楽しみ」と言ったときに、返事が「ワクワクした気持ちが溢れて」まで膨らむことがありました。調整後の同じ場面では「そっか、少し楽しみになってきたんだね」と返しています。
+
+言い直した時刻だけを覚え直すことや、返事の途中で話しかけたときに読み上げを止めて次の話を聞くことも、男女の合成音声で繰り返し試しました。
+
+開発中の自動試験で記録した音声入力は **7,120件**。実行時間を確認できた319回分の累計は **約22時間** です。準備や待機、並行実行を含みます。
+
+[修正前後の結果と時間の内訳](docs/VOICE-TESTS.md) ・ [試験ごとのCSV](docs/voice-runs.csv) ・ [発話ごとのCSV](docs/voice-turns.csv)
+
+## 最初の会話まで
+
+Windows x64、AVX2対応CPU、EdgeまたはChromeを使います。ZIPをすべて展開し、三日月の **Strata Chat.exe** を開いてください。GitHubのソースから起動する場合は `Standard\Strata Chat.exe` です。
+
+| 試したいこと | 最初に選ぶ項目 | 追加で取得する容量の目安 |
+|---|---|---:|
+| 会話例を聞く | 展開先の `app/docs/demo/index.html` を開く | なし |
+| LLMを入れずに音声認識と読み上げを試す | 「LLMなしで音声を試す」→「音声を準備」 | 約2.11 GB |
+| このPCで自由に話す | 「このPCだけで始める」→「準備して使う」 | 音声、4B、Vulkanを合わせて約4.85 GB |
+| 手元のLM StudioやOllamaを使う | 「ローカル」または「リモート」 | 音声が未導入なら約2.11 GB。会話モデルは接続先で用意 |
+
+接続先とモデル名が出たら「音声会話を始める」を押します。初期の声はミューです。アバターの下にある名前を押すと、10人の声から選べます。
+
+**Web検索は初期状態でオンです。** 検索時は検索語が外部に送られます。モデルの準備後にPC内で会話するには、内蔵モデルを選んでWeb検索をオフにしてください。別PCに接続すると、会話の文章と参照する履歴が接続先に送られます。
+
+[接続とモデルの管理](Standard/docs/human/REMOTE.md) ／ [設定の引き継ぎと復旧](Standard/docs/human/UPDATE.md)
+
+## 話すタイミングと声の調整
+
+話の途中で少し黙ったとき、まだ続きがあるのか、返事をしていいのか。読み上げ中に入った「うん」は相づちか、それとも話したいのか。こうした発話の区切りや割り込みは、音声会話の側で処理しています。固有名詞の聞き取りと読み方は辞書で直せます。
+
+音声認識はHaas、読み上げはIrodoriです。どちらもこのPCで動作します。内蔵の会話モデルは導入済みのCUDA、Vulkan、CPUの順に試し、処理先を手動でも選べます。
+
+## 会話モデルの選び方
+
+配布するZIPは一つです。名前の横の2B・4B・12Bはモデルの規模を表します。
+
+| 推奨構成 | LLM |
+|---|---|
+| Light | Qwen3.5 2B 日本語 iMatrix |
+| Standard | Qwen3.5 4B HauhauCS |
+| Advanced | Gemma 4 12B HauhauCS |
+
+推奨以外のモデルも指定できます。手元での動作例と対象条件は[検証表](Standard/README.md)に記載しています。
+
+## おまけ
+
+画面上部の「作成」から、使いたい機能だけ追加できます。初期状態ではどちらもオフです。
+
+- 画像を描く　[作例を見る](Standard/docs/demo/window.png)
+- 曲を作って歌を歌う（下手）　[10秒だけ聞く](Standard/docs/demo/after-rain.mp3)
+
+## 自分の環境に合わせる
+
+Codexなどに変更を頼む場合は、[AGENTS.md](AGENTS.md) と [実装の手引き](Standard/docs/llm/INSTRUCTIONS.md) を最初に読ませてください。
+
+- [自分の声や画像に変更](Standard/docs/human/CUSTOMIZE.md) ・ [会話の調整](Standard/docs/human/CONVERSATION.md)
+- [画像、音楽を追加](Standard/docs/human/CREATE.md) ・ [追加学習の仕組み](Standard/docs/llm/OUTPUT_LORA.md)
+- [通常画面と詳細画面](Standard/docs/human/WORKSPACE.md) ・ [日常利用向けの拡張](Standard/docs/llm/DAILY.md)
+- [構造と入出力](Standard/ARCHITECTURE.md) ・ [他の環境への移植](Standard/docs/llm/PORTABILITY.md)
+
+リポジトリ直下で `.\build.ps1` を実行すると検査済みZIPとSHA-256を `Standard/out` に作成します。[配布前の確認](docs/RELEASE.md) ・ [更新履歴](CHANGELOG.md) ・ [コードの利用条件](Standard/LICENSE) ・ [同梱物と素材](Standard/THIRD_PARTY.md)

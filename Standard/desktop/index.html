@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="strata" content="__CAPABILITY__">
-<title>Strata Chat · Standard</title>
+<title>Strata Chat</title>
 <link rel="icon" href="/moon.ico">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/creation.css">
@@ -41,7 +41,7 @@
 <symbol id="i-song" viewBox="0 0 24 24"><path d="M9 17V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="15.5" rx="3" ry="2.5"/></symbol>
 </defs></svg>
 <header>
- <div class="brand"><img src="/moon.png" width="32" height="32" alt="">Strata Chat <small>Standard</small></div>
+ <div class="brand"><img src="/moon.png" width="32" height="32" alt="">Strata Chat <small>Preview</small></div>
  <nav aria-label="アプリ設定">
   <button id="connect" title="接続先と会話モデルを選ぶ"><i class="dot"></i><span class="routeLabel"><span id="route">接続先を選ぶ</span><span id="connection">未接続</span></span><svg><use href="#i-right"/></svg></button>
   <button id="openStudio" title="画像・音楽の作成と追加設定" aria-label="画像と音楽を作成"><svg><use href="#i-draw"/></svg><span>作成</span></button>
@@ -150,7 +150,7 @@
    <div class="prefHead"><h3>内蔵 llama.cpp</h3><p>このPCで会話します。自動では導入済みのCUDA、Vulkan、CPUの順に試します。CUDA版の新規取得は「CUDA」を選んだときだけです。</p></div>
    <p id="nativeActive"></p><button id="switchNative" hidden>モデルを変更</button>
    <details class="advanced"><summary>モデルファイルの管理</summary><div>
-     <p>「解放」はメモリだけを空けます。削除できるのは Standard の models/llm 内のファイルです。LM Studio の共有ファイルは元のアプリで管理してください。</p>
+     <p>「解放」はメモリだけを空けます。削除できるのは このアプリの models/llm 内のファイルです。LM Studio の共有ファイルは元のアプリで管理してください。</p>
      <div id="nativeFiles"></div>
    </div></details>
    <button id="releaseNative" hidden>内蔵モデルを解放</button>
@@ -438,7 +438,7 @@
      </div>
      <label>画像の保存<select id="artKeepDays"><option value="0">保存しない（今回だけ）</option><option value="-1">期限なし</option><option value="7">7日</option><option value="30">30日</option><option value="60">60日</option><option value="365">365日</option></select></label>
      <label class="tick" id="autoRow"><input id="artAuto" type="checkbox">フォルダーにも自動保存</label>
-     <label id="exportRow" hidden>画像の保存先<input type="text" id="exportDir" maxlength="1024" placeholder="ピクチャ内の Strata Chat Standard"></label>
+     <label id="exportRow" hidden>画像の保存先<input type="text" id="exportDir" maxlength="1024" placeholder="ピクチャ内の Strata Chat"></label>
      <p id="keepHint"></p>
      <details><summary>描画と保存の設定</summary>
       <div class="studioPair">
@@ -456,7 +456,7 @@
       <p>追加先は optional/creation/loras です。</p><button id="reloadLoras">LoRA一覧を更新</button><button id="compareLoras" title="現在の保存設定で同じシードの画像を2枚作ります">LoRAあり・なしを比較</button><div id="comparison"></div>
      </details>
      <details id="engineBox"><summary>既存のAnima Liteを使う・モデルの準備</summary>
-      <label>Anima Lite Portableのフォルダー<input id="artFolder" maxlength="1024" placeholder="空欄ならStandard専用に用意"></label>
+      <label>Anima Lite Portableのフォルダー<input id="artFolder" maxlength="1024" placeholder="空欄ならこのアプリ専用に用意"></label>
       <p>models と engines が入ったフォルダーを指定します。照合したファイルを読み取り専用で使います。</p>
       <label class="tick"><input id="artHold" type="checkbox" checked>続けて描くためにエンジンを60秒保持</label>
       <button id="freeArt" hidden>保持中の画像エンジンを解放</button>

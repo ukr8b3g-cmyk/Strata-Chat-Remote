@@ -1,6 +1,6 @@
 # AI実装担当者向け指示書
 
-対象は手元のStrata Chat Standardテンプレート。利用手順は [人向けマニュアル](../human/START.md) に分離している。作業前に [構成一覧](../../manifest.json)、[初期設定](../../presets/standard.json)、[モデル定義](../../models.json) と変更箇所を確認する。具体的な変更は [変更例](RECIPES.md) を参照する。
+対象は手元のStrata Chatテンプレート。利用手順は [人向けマニュアル](../human/START.md) に分離している。作業前に [構成一覧](../../manifest.json)、[初期設定](../../presets/standard.json)、[モデル定義](../../models.json) と変更箇所を確認する。具体的な変更は [変更例](RECIPES.md) を参照する。
 
 別OS、組み込み機器、外部推論サーバーに広げる場合は [環境別の実装と確認](PORTABILITY.md) を参照する。
 

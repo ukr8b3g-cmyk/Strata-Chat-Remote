@@ -14,7 +14,7 @@ def check():
     from tools.setup import verify
     from app import STATIC
 
-    print("Strata Chat Standard　動作確認", flush=True)
+    print("Strata Chat　動作確認", flush=True)
     config=cfg.metadata("manifest.json")
     for entry in config["modules"].values():
         for path in entry if isinstance(entry,list) else [entry]:

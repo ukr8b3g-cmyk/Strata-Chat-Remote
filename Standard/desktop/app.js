@@ -465,7 +465,7 @@ $('resumeSetup').onclick=()=>LocalWizard.resume();
 $('startupSettings').onclick=()=>{$('settings').click();$('tabMemory').click();$('startupRoute').focus()};
 $('makeShortcut').onclick=async()=>{
   $('makeShortcut').disabled=true;
-  try{await call('shortcut',{confirmed:true});$('shortcutStatus').textContent='デスクトップの「Strata Chat Standard」から起動できます。'}
+  try{await call('shortcut',{confirmed:true});$('shortcutStatus').textContent='デスクトップの「Strata Chat (Preview)」から起動できます。'}
   catch(e){$('shortcutStatus').textContent=e.message}
   finally{$('makeShortcut').disabled=false}
 };
@@ -577,7 +577,7 @@ async function discover(registered,again=false,automatic=false){
     $('url').focus();return;
   }
   if(info.connectionApi!==2&&selection){
-    notifyNetwork('旧版のサーバーが動いています。接続先を変更する前に、Standardを終了して Strata Chat.exe から起動し直してください。');
+    notifyNetwork('旧版のサーバーが動いています。接続先を変更する前に、Strata Chatを終了して Strata Chat.exe から起動し直してください。');
     return;
   }
   $('registered').disabled=$('discover').disabled=true;
@@ -1281,7 +1281,7 @@ $('environmentPanel').ontoggle=async()=>{
   }catch{$('environment').textContent+=' 追加機能の設定を確認できませんでした。'}
 };
 function updateEngines(){
-  $('environment').textContent='Standard '+info.version+' ／ 音声認識 '+(info.asr?'導入済み':'未準備')+' ／ 読み上げ '+(info.tts?'導入済み':'未準備')+' ／ 記憶DB 接続済み。内蔵モデルとGPUは「このPCだけで始める」で確認できます。画像・音楽は任意です。';
-  $('engines').textContent='Standard '+info.version+'\n'+info.engines.map((n,i)=>n+([info.asr,info.tts][i]?'':'　未準備')).join('\n')+'\n日本語の読み補正　'+(info.reading?'Mecari':'辞書のみ');
+  $('environment').textContent='Strata Chat '+info.version+' ／ 音声認識 '+(info.asr?'導入済み':'未準備')+' ／ 読み上げ '+(info.tts?'導入済み':'未準備')+' ／ 記憶DB 接続済み。内蔵モデルとGPUは「このPCだけで始める」で確認できます。画像・音楽は任意です。';
+  $('engines').textContent='Strata Chat '+info.version+'\n'+info.engines.map((n,i)=>n+([info.asr,info.tts][i]?'':'　未準備')).join('\n')+'\n日本語の読み補正　'+(info.reading?'Mecari':'辞書のみ');
   $('prepareVoiceSettings').hidden=!!(info.asr&&info.tts);
 }

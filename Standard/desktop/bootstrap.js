@@ -11,7 +11,7 @@
     script.onerror=()=>{
       script.remove();
       if(attempt>=delays.length){
-        note('画面を読み込めませんでした。Standardを起動したまま、もう一度お試しください。');
+        note('画面を読み込めませんでした。Strata Chatを起動したまま、もう一度お試しください。');
         return
       }
       setTimeout(()=>open(attempt+1),delays[attempt]);

@@ -4,21 +4,21 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 [assembly: AssemblyTitle("Strata Chat")]
-[assembly: AssemblyProduct("Strata Chat Standard")]
-[assembly: AssemblyDescription("Strata Chat Standard / Windows x64")]
+[assembly: AssemblyProduct("Strata Chat")]
+[assembly: AssemblyDescription("Strata Chat / Windows x64")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 class Launcher {
     static string Home=AppDomain.CurrentDomain.BaseDirectory;
     static string Exe=Assembly.GetExecutingAssembly().Location;
     static int Shortcut(){
-        string link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Strata Chat Standard.lnk");
+        string link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Strata Chat (Preview).lnk");
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic shortcut=shell.CreateShortcut(link);
         if(File.Exists(link)) return String.Equals((string)shortcut.TargetPath,Exe,StringComparison.OrdinalIgnoreCase)?0:3;
         shortcut.TargetPath=Exe;
         shortcut.WorkingDirectory=Home;
-        shortcut.Description="Strata Chat Standard";
+        shortcut.Description="Strata Chat";
         shortcut.IconLocation=Exe+",0";
         shortcut.Save();
         return File.Exists(link)?0:1;
@@ -42,7 +42,7 @@ class Launcher {
             }
             return 0;
         }catch(Exception error){
-            if(!quiet&&!link)MessageBox.Show(error.Message,"Strata Chat Standard",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if(!quiet&&!link)MessageBox.Show(error.Message,"Strata Chat",MessageBoxButtons.OK,MessageBoxIcon.Error);
             return 1;
         }
     }

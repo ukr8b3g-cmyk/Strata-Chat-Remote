@@ -1,4 +1,4 @@
-# Strata Chat Standard の編集方針
+# Strata Chat の編集方針
 
 最初に [manifest.json](manifest.json) と [AI実装担当者向け指示書](docs/llm/INSTRUCTIONS.md) を確認する。設定変更は [変更例](docs/llm/RECIPES.md)、利用者への案内は [利用マニュアル](docs/human/START.md) を参照する。
 

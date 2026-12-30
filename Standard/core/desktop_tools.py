@@ -8,7 +8,7 @@ def startup(enable=None, *, directory=None):
     """Inspect without writing. Change only this portable copy's own shortcut."""
     script="""$ErrorActionPreference='Stop'
 $dir=if ($env:STRATA_START_DIR) {$env:STRATA_START_DIR} else {[Environment]::GetFolderPath('Startup')}
-$file=Join-Path $dir 'Strata Chat Standard.lnk'
+$file=Join-Path $dir 'Strata Chat (Preview).lnk'
 $exists=Test-Path -LiteralPath $file
 if (!$exists -and $env:STRATA_ENABLE -ne '1'){[Console]::WriteLine('off');exit 0}
 $shell=New-Object -ComObject WScript.Shell
@@ -43,7 +43,7 @@ if ($env:STRATA_ENABLE -eq '1') {
         return value
     except (OSError, subprocess.SubprocessError) as e:
         if enable is None:return 'unknown'
-        raise ValueError('サインイン時の起動設定を変更できません。ほかのStandardの登録とWindowsのスタートアップフォルダーを確認してください。') from e
+        raise ValueError('サインイン時の起動設定を変更できません。ほかのStrata Chatの登録とWindowsのスタートアップフォルダーを確認してください。') from e
 
 
 def open_window(url):
@@ -72,11 +72,11 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $icon=New-Object System.Windows.Forms.NotifyIcon
 $icon.Icon=[System.Drawing.Icon]::ExtractAssociatedIcon($env:STRATA_APP)
-$icon.Text='Strata Chat Standard'
+$icon.Text='Strata Chat'
 $menu=New-Object System.Windows.Forms.ContextMenuStrip
 $open={[Console]::WriteLine('open')}
 $icon.add_DoubleClick($open)
-$null=$menu.Items.Add('Standard を開く',$null,$open)
+$null=$menu.Items.Add('Strata Chat を開く',$null,$open)
 $null=$menu.Items.Add('終了',$null,{[Console]::WriteLine('exit');[System.Windows.Forms.Application]::Exit()})
 $icon.ContextMenuStrip=$menu
 $icon.Visible=$true

@@ -1,4 +1,4 @@
-"""Strata Chat Standard. Only the local desktop accepts requests."""
+"""Strata Chat. Only the local desktop accepts requests."""
 import argparse
 import base64
 import contextlib
@@ -800,7 +800,7 @@ def main():
         return launch(make_server,args.no_browser)
     with make_server(HOME / "data") as server:
         url = "http://" + server.address + "/"
-        print("Strata Chat Standard", url, flush=True)
+        print("Strata Chat", url, flush=True)
         try:
             if not args.no_browser:
                 webbrowser.open(url)

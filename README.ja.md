@@ -1,44 +1,69 @@
-# Strata Chat Standard
+# Strata Chat
 
-[English](README.md) · [5つの会話例](Standard/README.md) · [セットアップ](Standard/docs/human/START.md) · [更新と復旧](Standard/docs/human/UPDATE.md) · [AI向けの指示書](Standard/AGENTS.md)
+Windowsで動く日本語の音声会話アプリです。返事の途中で話しかけたり、一度伝えた予定を言い直したりできます。
 
-Windows PCで日本語の音声会話を試し、声、話し方、記憶、会話モデルを変更できるテンプレートです。音声認識と読み上げはこのPCで実行します。
+**Light・Standard・Advancedの違いは、推奨する会話モデル（LLM）だけです。** ダウンロードするZIPは一つ。音声認識、読み上げ、割り込み、記憶、アバター、画像や歌の作成機能は共通です。
 
-> ケイ　今度の待ち合わせは、明日の午後二時に駅の北口だよ。
-> ユイ　待ち合わせは明日、午後2時、駅の北口です。
-> ケイ　いや、北口じゃなくて、南口ね。
-> ユイ　待ち合わせは明日、午後2時、駅の南口です。
+音声認識と読み上げは手元のPCで動きます。会話モデル（LLM）はZIPに含めていません。初回に推奨モデルを取得するか、普段使っているLLMに接続してください。
 
-[この会話を聞く](Standard/docs/demo/03-meeting.mp3) · [割り込みと計算](Standard/docs/demo/04-switch.mp3) · [男性の声で質問](Standard/docs/demo/02-flowers.mp3) · [女性の声で質問](Standard/docs/demo/05-flowers.mp3)
+**[Windows x64 版をダウンロード（59.3 MB）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.2/Strata-Chat-1.0.0-preview.2-Windows-x64.zip)**　[リリースと照合値](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/tag/v1.0.0-preview.2)　[English](README.en.md)
 
-[![会話の実画面](docs/standard-preview.jpg)](docs/standard-preview.mp4)
+[![声でミューに歌と画像を頼む様子。クリックで再生ページへ](docs/standard-preview.jpg)](https://ukr8b3g-cmyk.github.io/Strata-Chat-Remote/)
 
-[実演動画を見る（1分46秒）](docs/standard-preview.mp4)　／　[試聴ページ](docs/index.html)
+**[動画を見る（1分7秒）・5つの会話例を聞く](https://ukr8b3g-cmyk.github.io/Strata-Chat-Remote/)**　[動画ファイル](docs/standard-preview.mp4)　[セットアップ](Standard/docs/human/START.md)
 
-動画ではミューが予定の訂正、計算、四季の質問に答えます。入力はIrodoriのケイとユイです。画面と合成した入出力音声を実際の再生時刻に合わせています。GitHubでHTMLのソースが表示される場合は、展開したリポジトリの docs/index.html を開いてください。
+## 声で歌と絵を頼んでみる
 
-## 初めて使うとき
+> 「今日はちょっと疲れたな。寝る前に何かほっとする話を一言お願い」
 
-Windows x64、AVX2対応CPU、EdgeまたはChromeを使用します。1.0.0-preview.1 は試験版です。
+> 「雨上がりの虹の歌を歌って」
 
-[Windows x64 ZIPをダウンロード](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.1/Strata-Chat-1.0.0-preview.1-Windows-x64.zip) ・ [SHA-256](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.1/Strata-Chat-1.0.0-preview.1-Windows-x64.zip.sha256)
+> 「青空に大きな虹がかかっている花畑の画像を作成して」
 
-旧Remoteのインストーラーは使用しません。
+動画では、ミューが返事をしたあと、10秒の歌を歌い、虹のかかった花畑を描きます。途中で設定画面を開く必要はありません。撮影前に「作成」で画像と音楽を有効にしています。
 
-1. 配布用ZIP（約59.3 MB）はすべて展開して `Strata Chat\Strata Chat.exe` を開きます。GitHubのソースを取得した場合は `Standard\Strata Chat.exe` です。
-2. すぐに声を試すには「LLMなしで音声を試す」を選びます。初回にHaasとIrodoriを約2.11 GB取得します。会話例の再生だけなら `app/docs/demo/index.html` を開きます。ソース版では `Standard/docs/demo/index.html` です。
-3. 自由に話すには「このPCだけで始める」→「準備して使う」。内蔵4B・音声・Vulkanで初回約4.85 GBです。LM Studioを用意する必要はありません。取得量とは別に展開・更新の空き容量を確保してください。
-4. 接続先が表示されたら「音声会話を始める」を押します。初期の声はミューです。アバター下で声を変更できます。終了時は右上の電源ボタンを使います。
+会話モデルは内蔵のQwen3.5 4B、画像生成はAnima Turbo、処理先はVulkanです。Irodoriで作ったケイの声を通常の会話画面に入力しました。歌と画像の生成待ちは一部短縮しています。
 
-| 接続方法 | 使うもの |
-|---|---|
-| 内蔵 | llama.cpp。自動は導入済みCUDA → Vulkan → CPU。手動指定も可能 |
-| ローカル | 同じPCのLM Studio、Ollama、対応サーバー |
-| リモート | 同じLANの別PC。会話と参照履歴を送信。[接続方法](Standard/docs/human/REMOTE.md) |
+## 言い直しと割り込みを聞く
 
-Web検索は初期状態でオンです。検索語が外部に送られます。初回取得後にPC内だけで会話するには、内蔵を選び、検索をオフにします。履歴やモデルを含む使用済みフォルダーを共有しないでください。
+[待ち合わせ場所を北口から南口に訂正する](Standard/docs/demo/03-meeting.mp3) ／ [京都の案内に割り込んで計算を頼む](Standard/docs/demo/04-switch.mp3)
 
-## モデルと拡張
+## 会話のどこを調整したか
+
+「少し楽しみ」と言ったときに、返事が「ワクワクした気持ちが溢れて」まで膨らむことがありました。調整後の同じ場面では「そっか、少し楽しみになってきたんだね」と返しています。
+
+言い直した時刻だけを覚え直すことや、返事の途中で話しかけたときに読み上げを止めて次の話を聞くことも、男女の合成音声で繰り返し試しました。
+
+開発中の自動試験で記録した音声入力は **7,120件**。実行時間を確認できた319回分の累計は **約22時間** です。準備や待機、並行実行を含みます。
+
+[修正前後の結果と時間の内訳](docs/VOICE-TESTS.md) ・ [試験ごとのCSV](docs/voice-runs.csv) ・ [発話ごとのCSV](docs/voice-turns.csv)
+
+## 最初の会話まで
+
+Windows x64、AVX2対応CPU、EdgeまたはChromeを使います。ZIPをすべて展開し、三日月の **Strata Chat.exe** を開いてください。GitHubのソースから起動する場合は `Standard\Strata Chat.exe` です。
+
+| 試したいこと | 最初に選ぶ項目 | 追加で取得する容量の目安 |
+|---|---|---:|
+| 会話例を聞く | 展開先の `app/docs/demo/index.html` を開く | なし |
+| LLMを入れずに音声認識と読み上げを試す | 「LLMなしで音声を試す」→「音声を準備」 | 約2.11 GB |
+| このPCで自由に話す | 「このPCだけで始める」→「準備して使う」 | 音声、4B、Vulkanを合わせて約4.85 GB |
+| 手元のLM StudioやOllamaを使う | 「ローカル」または「リモート」 | 音声が未導入なら約2.11 GB。会話モデルは接続先で用意 |
+
+接続先とモデル名が出たら「音声会話を始める」を押します。初期の声はミューです。アバターの下にある名前を押すと、10人の声から選べます。
+
+**Web検索は初期状態でオンです。** 検索時は検索語が外部に送られます。モデルの準備後にPC内で会話するには、内蔵モデルを選んでWeb検索をオフにしてください。別PCに接続すると、会話の文章と参照する履歴が接続先に送られます。
+
+[接続とモデルの管理](Standard/docs/human/REMOTE.md) ／ [設定の引き継ぎと復旧](Standard/docs/human/UPDATE.md)
+
+## 話すタイミングと声の調整
+
+話の途中で少し黙ったとき、まだ続きがあるのか、返事をしていいのか。読み上げ中に入った「うん」は相づちか、それとも話したいのか。こうした発話の区切りや割り込みは、音声会話の側で処理しています。固有名詞の聞き取りと読み方は辞書で直せます。
+
+音声認識はHaas、読み上げはIrodoriです。どちらもこのPCで動作します。内蔵の会話モデルは導入済みのCUDA、Vulkan、CPUの順に試し、処理先を手動でも選べます。
+
+## 会話モデルの選び方
+
+配布するZIPは一つです。名前の横の2B・4B・12Bはモデルの規模を表します。
 
 | 推奨構成 | LLM |
 |---|---|
@@ -46,7 +71,18 @@ Web検索は初期状態でオンです。検索語が外部に送られます�
 | Standard | Qwen3.5 4B HauhauCS |
 | Advanced | Gemma 4 12B HauhauCS |
 
-音声認識、読み補正、読み上げ、発話制御、記憶は共通です。推奨以外のモデルも指定できます。手元での動作例と対象条件は[検証表](Standard/README.md)に記載しています。
+推奨以外のモデルも指定できます。手元での動作例と対象条件は[検証表](Standard/README.md)に記載しています。
+
+## おまけ
+
+画面上部の「作成」から、使いたい機能だけ追加できます。初期状態ではどちらもオフです。
+
+- 画像を描く　[作例を見る](Standard/docs/demo/window.png)
+- 曲を作って歌を歌う（下手）　[10秒だけ聞く](Standard/docs/demo/after-rain.mp3)
+
+## 自分の環境に合わせる
+
+Codexなどに変更を頼む場合は、[AGENTS.md](AGENTS.md) と [実装の手引き](Standard/docs/llm/INSTRUCTIONS.md) を最初に読ませてください。
 
 - [自分の声や画像に変更](Standard/docs/human/CUSTOMIZE.md) ・ [会話の調整](Standard/docs/human/CONVERSATION.md)
 - [画像、音楽を追加](Standard/docs/human/CREATE.md) ・ [追加学習の仕組み](Standard/docs/llm/OUTPUT_LORA.md)

@@ -1,6 +1,6 @@
 ---
 name: strata-voice-command
-description: Strata Chat Standard の通常画面に日本語の音声操作を追加し、文字入力、合成音声、誤作動、停止と復帰を確認する。会話の操作追加や不具合修正を依頼されたときに使う。
+description: Strata Chat の通常画面に日本語の音声操作を追加し、文字入力、合成音声、誤作動、停止と復帰を確認する。会話の操作追加や不具合修正を依頼されたときに使う。
 ---
 
 # Strata Chat で音声操作を追加する
