@@ -129,15 +129,31 @@
   <div id="external">
   <div class="serverFields">
    <label>サービス<select id="protocol"><option value="lmstudio">LM Studio</option><option value="ollama">Ollama</option><option value="strata">Strata</option><option value="openai">llama.cpp / OpenAI互換</option></select></label>
-   <label><span id="urlLabel">このPCのURL</span><input id="url" value="http://127.0.0.1:1234/v1" spellcheck="false" autocomplete="off"></label>
+   <label id="addressField"><span id="urlLabel">このPCのURL</span><input id="url" value="http://127.0.0.1:1234/v1" spellcheck="false" autocomplete="off"></label>
   </div>
-  <details id="auth"><summary>APIキーを使う</summary><label>APIキー<input type="password" id="key" placeholder="この接続中だけ使用" autocomplete="off"></label></details>
+  <p id="sourceHelp" hidden></p>
+  <div id="savedApi" hidden><button type="button" id="revealSaved">保存済みAPIキーを表示</button>
+   <input id="shownApi" hidden readonly autocomplete="off" spellcheck="false" aria-label="保存済みAPIキー"></div>
+  <small id="pairIdentity" hidden></small>
+  <details id="auth"><summary>APIキー <span id="keyState"></span></summary>
+    <label for="key">共有用APIキー</label>
+    <div class="keyEntry">
+      <input type="password" id="key" placeholder="空欄なら保存済みキーまたは登録情報を使用" autocomplete="new-password" spellcheck="false" autocapitalize="none" autocorrect="off">
+      <button type="button" id="toggleKey" aria-controls="key" aria-label="APIキーを表示">表示</button>
+    </div>
+    <label class="tick"><input type="checkbox" id="saveKey"> 取得成功時にこのキーを暗号化して保存</label>
+    <button type="button" id="forgetKey">この接続先の保存キーを削除</button></details>
   <p id="lanWarning" hidden>会話の文章と参照する履歴を別PCに送ります。HTTPでは暗号化されません。信頼できるLANで使用してください。</p>
   <div class="getModels"><button id="registered" title="同じWindowsユーザーのStrata Chat常用版に登録した接続先と認証情報を参照します">常用版の登録を使う</button><button id="discover">モデル一覧を取得</button></div>
   <p id="serverResult" role="status"></p>
   <p id="networkNote" role="alert"></p>
   <label><span>会話モデル <span id="modelCount" role="status"></span></span><select id="model" disabled><option>一覧を取得してください</option></select></label>
   <p id="modelDetail"></p>
+  <section id="firstPair" hidden>
+   <p>別PCで登録コードを発行し、ここで番号を確認します。入力は不要です。</p>
+   <button type="button" id="fetchDigits">番号を表示</button> <strong id="inlineDigits"></strong>
+   <button type="button" id="acceptDigits" hidden>番号が一致したので登録</button>
+  </section>
   <div class="modelLinks"><button id="releaseSelected" hidden title="選んだモデルだけをメモリから解放します。ファイルは残ります">選択したモデルを解放</button><button id="pickDefault" hidden>推奨モデルを選ぶ</button><button id="control" hidden>モデルを管理</button></div>
   <p id="ollamaNote" hidden>Ollamaは最初の送信時に選んだモデルを必要に応じて読み込みます。一覧取得だけでは読み込みません。</p>
   <div class="modelTips"><p id="recommend"></p>
@@ -197,8 +213,9 @@
  <div class="dialogTitle"><h2 id="controlTitle">別PCのモデル</h2><button data-close class="icon" aria-label="閉じる"><svg><use href="#i-close"/></svg></button></div>
  <div class="content">
   <p id="remoteHost"></p>
+  <button id="renewPair" hidden>登録済みのPCを再登録</button>
   <section id="pair" hidden>
-   <p>別PCで StrataModelSwitch-LAN.exe を開き、「登録コードを発行」を押してください。常用版で登録済みの場合は、前の画面の「登録済みの別PCから取得」を使えます。</p>
+   <p>別PCの Model Switch で番号を発行し、下の「番号を表示」を押します。番号は入力せず、両方の画面で一致を確認します。R3 の未使用番号は最長24時間有効です。</p>
    <button id="previewNumber">番号を表示</button>
    <strong id="digits"></strong>
    <button class="primary" id="register" disabled>両方の番号が一致したので登録</button>

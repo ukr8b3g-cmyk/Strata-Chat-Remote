@@ -190,6 +190,7 @@ optional/meguru/worker.py
 optional/strata_switch/ModelSwitch.cs
 optional/strata_switch/StrataModelSwitch-LAN.exe
 optional/strata_switch/control.py
+optional/strata_switch/owner_runtime.py
 optional/strata_switch/registered.py
 optional/strata_switch/switch_client.py
 optional/training/evaluate.py

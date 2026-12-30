@@ -6,7 +6,7 @@ Windowsで動く日本語の音声会話アプリです。返事の途中で話�
 
 音声認識と読み上げは手元のPCで動きます。会話モデル（LLM）はZIPに含めていません。初回に推奨モデルを取得するか、普段使っているLLMに接続してください。
 
-**[Windows x64 版をダウンロード（59.3 MB）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.2/Strata-Chat-1.0.0-preview.2-Windows-x64.zip)**　[リリースと照合値](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/tag/v1.0.0-preview.2)　[English](README.en.md)
+**[Windows x64 版をダウンロード（59.3 MB）](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.3/Strata-Chat-1.0.0-preview.3-Windows-x64.zip)**　[リリースと照合値](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/tag/v1.0.0-preview.3)　[English](README.en.md)
 
 [![声でミューに歌と画像を頼む様子。クリックで再生ページへ](docs/standard-preview.jpg)](https://ukr8b3g-cmyk.github.io/Strata-Chat-Remote/)
 
@@ -72,6 +72,14 @@ Windows x64、AVX2対応CPU、EdgeまたはChromeを使います。ZIPをすべ�
 | Advanced | Gemma 4 12B HauhauCS |
 
 推奨以外のモデルも指定できます。手元での動作例と対象条件は[検証表](Standard/README.md)に記載しています。
+
+## 別PCのStrataでモデルを読み込む
+
+1. **Strataを動かすPC**で、通知領域から古い補助アプリを終了します。[Model Switch R5](https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/download/v1.0.0-preview.3/StrataModelSwitch-LAN.exe) に入れ替えて起動し、タイトルの「R5」を確認します。ZIPの `optional/strata_switch/` にも同じEXEがあります。Strata本体は専用画面のままで使えます。
+2. **手元のStrata Chat**で「接続設定」→「リモート」→「Strata」を選びます。共有アドレスとAPIキーを確認し、「一覧を更新」を押します。登録済みなら番号の再発行は不要です。
+3. 未読込のモデルを選び「読み込んで使う」を押します。読み込み済みなら「このモデルを使う」を押してください。
+
+別PCには会話の文章と必要な履歴が送られます。HTTP通信は暗号化されないため、信頼できるLANで使ってください。[初回登録と接続の確認方法](Standard/docs/human/REMOTE.md)
 
 ## おまけ
 

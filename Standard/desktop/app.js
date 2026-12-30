@@ -390,7 +390,29 @@ function discard(nonce){
   if(nonce&&nonce!==selection?.connection&&info?.connectionApi===2)
     void call('discard',{connection:nonce}).catch(()=>{});
 }
+let revealSerial=0;
+function concealSaved(){
+  ++revealSerial;
+  $('shownApi').value='';$('shownApi').hidden=true;
+  $('revealSaved').textContent='保存済みAPIキーを表示';
+}
+$('revealSaved').onclick=async()=>{
+  const t=candidate;
+  if(!t||!$('shownApi').hidden)return concealSaved();
+  const version=++revealSerial;
+  try{
+    const data=await call('reveal-key',{connection:t.connection,url:$('url').value.trim(),protocol:t.protocol,lan:t.remote});
+    if(version!==revealSerial||candidate!==t||!$('network').open)return;
+    $('shownApi').value=data.value;$('shownApi').hidden=false;
+    $('revealSaved').textContent='非表示';
+  }catch(e){if(version===revealSerial)notifyNetwork(e.message)}
+};
+$('network').addEventListener('close',concealSaved);
+window.addEventListener('pagehide',concealSaved);
+let servingTimer;
 function reset(){
+  clearTimeout(servingTimer);
+  concealSaved();$('savedApi').hidden=$('pairIdentity').hidden=true;
   ++lookup;
   discard(candidate?.connection);candidate=null;
   $('use').disabled=true;$('use').textContent='このモデルを使う';
@@ -398,7 +420,8 @@ function reset(){
   $('model').replaceChildren(new Option('一覧を取得してください',''));
   $('model').disabled=true;$('networkNote').textContent=$('serverResult').textContent='';
   $('modelCount').textContent=$('modelDetail').textContent='';
-  $('discover').textContent=reuse?'接続中の一覧を取得':'モデル一覧を取得';
+  $('discover').textContent=remoteStrata()?'一覧を更新':reuse?'接続中の一覧を取得':'モデル一覧を取得';
+  $('firstPair').hidden=true;
   $('releaseSelected').hidden=$('control').hidden=$('pickDefault').hidden=true;
 }
 function savedChoice(lan,protocol){
@@ -416,10 +439,33 @@ function saveChoice(model){
     if(prefs().startupRoute!=='off')info.routeChoices=book;
   }).catch(()=>{if(candidate?.connection===connection)notifyNetwork('選択を保存できませんでした。一覧を更新してください。')});
 }
+function remoteStrata(){
+  return $('lan').checked && $('protocol').value==='strata';
+}
+let addressRequest=0;
+const addressDrafts=new Map();
+const addressSlot=()=>($('lan').checked?'remote:':'local:')+$('protocol').value;
+function fillRemoteAddress(kind,port){
+  const field=$('url'),request=++addressRequest;
+  if(field.value)return;
+  if(info.remoteDefault){
+    try{
+      const base=new URL(info.remoteDefault);
+      field.value=kind==='strata'?base.origin+'/v1':base.protocol+'//'+base.hostname+':'+port;
+      return;
+    }catch{}
+  }
+  if(kind!=='strata')return;
+  call('strata-address').then(({url})=>{
+    if(request!==addressRequest||!remoteStrata()||field.value||$('key').value||!url)return;
+    field.value=url+'/v1';
+  }).catch(()=>{if(request===addressRequest)$('sourceHelp').textContent='登録先を取得できません。別PCのアドレスを入力してください。'});
+}
 function destination(useActive=false){
   reuse=useActive;
   fromProfile=useActive&&selection.registered;
   reset();
+  ++addressRequest;showEnteredKey(false);
   const native=$('builtinPC').checked;
   $('external').hidden=$('use').hidden=native;
   $('builtin').hidden=$('nativeStart').hidden=!native;
@@ -432,17 +478,37 @@ function destination(useActive=false){
   $('urlLabel').textContent=lan?'別PCのIPアドレスまたはURL':'このPCのURL';
   $('url').value=useActive?displayUrl(selection):lan?'':'http://127.0.0.1:'+port;
   $('url').placeholder=lan?'例　192.168.1.20:'+port:'http://127.0.0.1:'+port;
-  $('key').value='';$('auth').open=false;
+  $('key').value='';$('auth').open=false;$('saveKey').checked=false;$('keyState').textContent='';
   $('lanWarning').hidden=!lan;$('ollamaNote').hidden=kind!=='ollama';
   $('registered').hidden=!['lmstudio','strata'].includes(kind);
   $('registered').textContent=lan?'登録済みの別PCから取得':'このPCの登録を使う';
   $('discover').textContent=useActive?'接続中の一覧を取得':lan?'入力したIPから取得':'モデル一覧を取得';
   const saved=savedChoice(lan,kind);
+  $('discover').hidden=false;
+  $('sourceHelp').hidden=!remoteStrata();
+  $('recommend').closest('.modelTips').hidden=remoteStrata();
+  $('key').labels[0].hidden=remoteStrata();
+  $('key').setAttribute('aria-label',remoteStrata()?'Strataの共有用APIキー':'APIキー');
+  $('auth').open=remoteStrata();
+  $('key').placeholder=remoteStrata()?'空欄ならこの接続先の保存キーを使用':'空欄なら保存済みキーまたは登録情報を使用';
   if(saved){
     if(saved.url)$('url').value=displayUrl(saved);
     fromProfile=!!(saved.registered||!saved.url);
     reuse=saved===selection;
+  }
+  if(addressDrafts.has(addressSlot())){
+    $('url').value=addressDrafts.get(addressSlot());
+    reuse=fromProfile=false;
+  }else if(saved&&!remoteStrata()){
+    if(lan&&!$('url').value&&info.remoteDefault)fillRemoteAddress(kind,port);
     void discover(fromProfile,true,true);
+  }else if(lan)fillRemoteAddress(kind,port);
+  if(remoteStrata()){
+    reuse=fromProfile=false;
+    $('discover').textContent='一覧を更新';
+    $('registered').hidden=true;
+    $('sourceHelp').textContent='空欄なら保存済みのキー、次に同じアドレスの常用版の登録を参照します。';
+
   }
 }
 function network(lan=selection?.lan??false,builtin=selection?.protocol==='builtin'){
@@ -476,14 +542,38 @@ for(const id of ['protocol','lan','localPC','builtinPC'])$(id).onchange=()=>{
   if(id!=='protocol'&&!$('builtinPC').checked)$('protocol').value=savedChoice($('lan').checked)?.protocol||$('protocol').value;
   destination();
 };
+function showEnteredKey(visible){
+  $('key').type=visible?'text':'password';
+  $('toggleKey').textContent=visible?'非表示':'表示';
+  $('toggleKey').setAttribute('aria-label',visible?'APIキーを非表示':'APIキーを表示');
+}
+$('toggleKey').onclick=()=>showEnteredKey($('key').type==='password');
+$('auth').addEventListener('toggle',()=>{if(!$('auth').open)showEnteredKey(false)});
+$('auth').closest('dialog').addEventListener('close',()=>showEnteredKey(false));
 for(const id of ['url','key'])$(id).oninput=()=>{
-  if(id==='url')$('key').value='';
-  reuse=fromProfile=false;reset();
+  if(id==='url'){
+    ++addressRequest;addressDrafts.set(addressSlot(),$('url').value);
+    showEnteredKey(false);
+    $('key').value='';$('saveKey').checked=false;fromProfile=false;
+  }
+  $('keyState').textContent=$('key').value?'入力済み':'';
+  reuse=false;reset();
+};
+$('forgetKey').onclick=async()=>{
+  const url=$('url').value.trim(),protocol=$('protocol').value,lan=$('lan').checked;
+  if(!url)return notifyNetwork('削除する接続先のURLを指定してください。');
+  confirmAction('保存したAPIキーを削除しますか？',services[protocol]+'　'+url+'　常用版の登録と現在の接続は残ります。','削除',async()=>{
+    try{
+      await call('forget-key',{url,protocol,lan});
+      reuse=false;reset();$('key').value='';$('saveKey').checked=false;
+      $('keyState').textContent='Standardの保存なし';
+    }catch(e){notifyNetwork(e.message)}
+  });
 };
 $('network').oncancel=e=>{if(committing)e.preventDefault()};
 $('network').addEventListener('close',()=>{
   if($('network').open)return;
-  reset();$('key').value='';fromProfile=reuse=false;
+  ++addressRequest;addressDrafts.clear();reset();$('key').value='';fromProfile=reuse=false;
   audio.pauseInput(false);
 });
 function labelModel(id,key=id){
@@ -496,13 +586,23 @@ function notifyNetwork(t){
 }
 function connected(r){
   const kind=r.protocol||$('protocol').value,ollama=kind==='ollama',lm=kind==='lmstudio';
-  const ready=r.models,stored=r.available||[],count=$('modelCount'),list=$('model');
+  const ready=r.models,stored=(r.available||[]).filter(id=>!ready.includes(id)),count=$('modelCount'),list=$('model');
   candidate={...r,protocol:kind,lan:r.remote};
+  concealSaved();
+  $('savedApi').hidden=!['saved','registered'].includes(r.keySource);
+  $('pairIdentity').hidden=!r.pairId;
+  $('pairIdentity').textContent=r.pairId?'Model Switch 登録ID　'+r.pairId:'';
   $('networkNote').textContent=$('modelDetail').textContent='';
-  $('serverResult').textContent=routeText(candidate)+'　'+r.url+'　一覧取得済み';
+  $('serverResult').textContent=routeText(candidate)+'　'+r.url+
+    (ready.length?'　配信中 '+ready.length+'件':'　接続成功・配信待ち')+(r.management==='own-window'?'　専用画面':'');
   $('discover').textContent='一覧を更新';
-  $('control').hidden=!r.control;
-  $('control').textContent=kind==='strata'&&r.remote?(r.paired?'Strata Model Switch を開く':'Strata Model Switch を登録'):'モデルの詳細管理';
+  const firstPair=r.control&&kind==='strata'&&r.remote&&!r.paired;
+  $('firstPair').hidden=!firstPair;
+  $('inlineDigits').textContent='';
+  $('acceptDigits').hidden=true;
+  $('fetchDigits').disabled=false;
+  $('control').hidden=!r.control||firstPair;
+  $('control').textContent=kind==='strata'&&r.remote?(r.paired?'詳細設定':'Strata Model Switch を登録'):'モデルの詳細管理';
   $('use').disabled=true;$('use').textContent='このモデルを使う';
   list.replaceChildren(new Option(ready.length+stored.length?'使うモデルを選んでください':'選択できるモデルはありません',''));
   for(const id of ready){
@@ -538,11 +638,14 @@ function connected(r){
   }
   $('pickDefault').textContent=info.recommended.label+' を選ぶ';
   $('pickDefault').onclick=()=>{list.selectedIndex=picks[0].index;modelChanged();saveChoice(list.value);list.focus()};
+  if(remoteStrata()&&list.options.length===2&&!list.value){
+    list.selectedIndex=1;modelChanged();
+  }
   if(!ready.length&&!stored.length){
     notifyNetwork(kind==='strata'&&r.remote&&!r.paired?'読み込み済みのモデルがありません。Strata Model Switch を登録すると、別PCの保存済みモデルを操作できます。':
       '会話用モデルを取得できませんでした。'+services[kind]+' 側で会話モデルを用意してから一覧を更新してください。');
   }else if(!ready.length&&!list.value){
-    $('modelDetail').textContent='未読込のモデルを選び、「読み込んで使う」を押してください。';
+    $('modelDetail').textContent=r.management==='own-window'?'別PCのStrataでモデルを読み込むと配信状態が反映されます。':'未読込のモデルを選び、「読み込んで使う」を押してください。';
   }
   if(r.disconnected){selection=null;reuse=false;showHistory([]);showActive()}
 }
@@ -552,11 +655,18 @@ function liveItem(target,id){
 function modelChanged(notice=true){
   const opt=$('model').selectedOptions[0],load=!!opt?.dataset.load;
   const active=candidate?.active||[],item=liveItem(candidate,opt?.value);
-  const blocked=load&&(candidate?.busy||(active.length&&(active.length!==1||active[0].unlisted||!active[0].instance)));
-  $('releaseSelected').hidden=!item||load;
+  const restricted=load&&candidate?.management==='own-window';
+  const blocked=load&&(restricted||candidate?.busy||(active.length&&(active.length!==1||active[0].unlisted||!active[0].instance)));
+  $('releaseSelected').hidden=!item||load||candidate?.management==='own-window';
   $('releaseSelected').disabled=!!current||!!candidate?.busy;
   $('releaseSelected').title=item?item.model+' をメモリから解放します。ファイルは残ります。':'';
   $('use').disabled=!!current||!candidate||!opt?.value||!!blocked;
+  if(restricted){
+    $('use').textContent='配信を確認';
+    $('use').disabled=!!current;
+    notifyNetwork('別PCのStrataで '+opt.value+' を読み込んでください。配信が始まると、この画面に反映します。');
+    return;
+  }
   if(!notice)return;
   $('use').textContent=load?(active.length?'切り替えて使う':'読み込んで使う'):'このモデルを使う';
   $('modelDetail').textContent=opt?.value?(load?'保存済み　':'モデルID　')+opt.value:'';
@@ -564,34 +674,63 @@ function modelChanged(notice=true){
      '解放するモデルを一つずつ選んでください。'):load&&active.length?'切り替え時に解放　'+active[0].model:'');
 }
 $('model').onchange=()=>{modelChanged();if($('model').value)saveChoice($('model').value)};
+// Only monitor the explicitly opened dialog. Never activate a model or reconnect at startup.
+async function checkServing(target,manual=false){
+  clearTimeout(servingTimer);
+  if(!target||candidate!==target||!$('network').open||committing||target.checking)return;
+  target.checking=true;
+  try{
+    const view=await call('control',{connection:target.connection,operation:'serving'});
+    if(candidate!==target||!$('network').open||committing)return;
+    const selected=$('model').value;
+    if(view.models.length){
+      connected({...target,...view,checking:false});
+      if(view.models.includes(selected))$('model').value=selected;
+      else if(view.models.length===1)$('model').value=view.models[0];
+      modelChanged();
+      notifyNetwork('配信を確認しました。会話モデルを選んで「このモデルを使う」を押してください。');
+      return;
+    }
+    if(manual)notifyNetwork('共有APIは応答しています。別PCのStrataでモデルが読み込まれるのを待っています。');
+  }catch(e){
+    if(candidate===target)notifyNetwork(e.message);
+    return;
+  }finally{target.checking=false}
+  if(candidate===target)servingTimer=setTimeout(()=>checkServing(target),5000);
+}
 async function discover(registered,again=false,automatic=false){
   if(committing)return;
   reset();
   const generation=lookup,lan=$('lan').checked,protocol=$('protocol').value;
   const prior=savedChoice(lan,protocol);
-  if(prior?.model)$('modelDetail').textContent='前回の選択　'+prior.model+'（読み込み状態は未確認）';
-  const same=again&&reuse&&selection&&info.connectionApi===2;
+  if(prior?.model&&!remoteStrata())$('modelDetail').textContent='前回の選択　'+prior.model+'（読み込み状態は未確認）';
+  const useMatchingProfile=remoteStrata();
+  if(useMatchingProfile)registered=false;
+  const same=again&&reuse&&selection&&info.connectionApi===2&&!useMatchingProfile;
   if(!same&&!registered&&!$('url').value.trim()){
     notifyNetwork($('registered').hidden?'サーバーのIPアドレスまたはURLを入力してください。':
       lan?'「登録済みの別PCから取得」を押すか、別PCのIPアドレスを入力してください。':'このPCのサーバーのURLを入力してください。');
     $('url').focus();return;
   }
   if(info.connectionApi!==2&&selection){
-    notifyNetwork('旧版のサーバーが動いています。接続先を変更する前に、Strata Chatを終了して Strata Chat.exe から起動し直してください。');
+    notifyNetwork('旧版のサーバーが動いています。接続先を変更する前に、Standardを終了して Start.cmd から起動し直してください。');
     return;
   }
   $('registered').disabled=$('discover').disabled=true;
   $('serverResult').textContent=place(lan)+' · '+services[protocol]+' を確認中…';
   try{
     let r=await call('connect',{url:same?selection.url:$('url').value,protocol,
-      key:registered||same?'':$('key').value,lan,registered,preview:true,reuse:same?selection.connection:''});
+      key:same?'':$('key').value.trim(),saveKey:$('saveKey').checked,lan,registered,useMatchingProfile,preview:true,reuse:same?selection.connection:''});
     if(generation!==lookup){discard(r.connection);return}
     r.protocol=protocol;
     if(lan!==r.remote){discard(r.connection);throw Error('指定したPCと接続先が一致しません。')}
     fromProfile=r.registered??registered;
     if(!same)reuse=false;
     $('url').value=displayUrl(r);
-    if(registered||same){$('key').value='';$('auth').open=false}
+    addressDrafts.set(addressSlot(),$('url').value);
+    $('keyState').textContent=({saved:'保存済み',registered:'常用版の登録を使用',session:'一時使用',none:'未設定'})[r.keySource]||'';
+    showEnteredKey(false);
+    if(r.keySource!=='session'){$('key').value='';$('auth').open=false}
     let notice='';
     if(r.control&&(protocol==='lmstudio'||!lan||r.paired)){
       try{r=await call('control',{connection:r.connection,operation:'list'})}
@@ -599,17 +738,53 @@ async function discover(registered,again=false,automatic=false){
     }
     if(generation!==lookup){discard(r.connection);return}
     connected(r);
+    if(lan&&protocol==='strata'&&!r.models.length&&!automatic&&(notice||r.management==='own-window'||!r.paired)){
+      const watched=candidate;
+      servingTimer=setTimeout(()=>checkServing(watched),5000);
+    }
     if(!automatic&&!same)saveChoice('');
     if(notice)notifyNetwork(notice);
     else if(!automatic&&!$('model').disabled&&$('network').open)$('model').focus({preventScroll:true});
   }catch(e){
     if(generation===lookup){
       $('serverResult').textContent='';
-      if(/APIキー|認証|401|403/.test(e.message))$('auth').open=true;
+      if(/APIキー|認証|401|403/.test(e.message)){
+        showEnteredKey(false);
+        $('auth').open=true;$('keyState').textContent='認証を確認してください';
+        if(remoteStrata()){
+          notifyNetwork(/401/.test(e.message)?'認証失敗（401）。別PCのStrataで共有用APIキーを確認し、上の欄に貼り付けてください。Model Switchの登録番号とは別です。':e.message);
+          return;
+        }
+      }
       notifyNetwork(e.message);
     }
   }finally{if(generation===lookup)$('registered').disabled=$('discover').disabled=false}
 }
+async function pairInline(accept){
+  const target=candidate;
+  if(!target||target.paired||$('firstPair').hidden)return;
+  const digits=$('inlineDigits'),btn=$('acceptDigits'),fetch=$('fetchDigits');
+  fetch.disabled=btn.disabled=true;
+  notifyNetwork(accept?'別PCで接続元を確認してください。':'登録番号を確認中…');
+  try{
+    const result=await call('control',{connection:target.connection,operation:accept?'register':'preview',
+      number:digits.textContent.replace(/\s/g,''),confirmed:accept});
+    if(candidate!==target)return;
+    if(accept){
+      connected(result);
+      const models=await call('control',{connection:result.connection,operation:'list'});
+      if(candidate?.connection===result.connection)connected(models);
+    }else{
+      if(!/^\d{12}$/.test(result.number))throw Error('番号を取得できません。');
+      digits.textContent=result.number.match(/.{4}/g).join(' ');
+      btn.hidden=false;notifyNetwork('別PCと同じ番号なら登録してください。以前の登録は置き換わります。');
+    }
+  }catch(e){
+    if(candidate?.connection===target.connection){btn.hidden=true;digits.textContent='';notifyNetwork(e.message)}
+  }finally{fetch.disabled=btn.disabled=false}
+}
+$('fetchDigits').onclick=()=>pairInline(false);
+$('acceptDigits').onclick=()=>pairInline(true);
 $('discover').onclick=()=>discover(fromProfile,true);
 $('registered').onclick=()=>discover(true);
 $('url').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!$('discover').disabled)$('discover').click()};
@@ -655,7 +830,25 @@ async function useModel(target,model,load){
         target=await releaseOne(target,target.active[0],model);
         if(target.active.length||!target.available.includes(model))throw Error('モデルの状態が変わりました。');
       }
-      const r=await call('control',{connection,operation:'load',model,confirmed:true,revision:target.revision});
+      let r;
+      try{
+        r=await call('control',{connection,operation:'load',model,confirmed:true,revision:target.revision});
+      }catch(error){
+        if(target.protocol!=='strata'||!target.remote)throw error;
+        // The load consumes its revision even on failure. Refresh inventory only.
+        let latest;
+        try{latest=await call('control',{connection,operation:'list'})}
+        catch{throw Error('別PCのモデル読み込みを確認できません。'+error.message)}
+        connected(latest);
+        const loaded=latest.models.includes(model);
+        if(loaded||latest.available?.includes(model)){
+          $('model').value=model;modelChanged();
+        }
+        notifyNetwork(loaded?'別PCで読み込みを確認しました。「このモデルを使う」を押してください。':
+          latest.management==='owner-local'?'Strata Control　'+error.message:latest.busy?'別PCで処理中です。再度読み込まず、少し待って一覧を更新してください。':
+          '別PCの一覧は取得できましたが、モデルの読み込みを確認できません。別PCのStrataで対象モデルを開き、ここで「一覧を更新」を押してください。詳細：'+error.message);
+        return;
+      }
       if(!r.changed||!r.models.includes(r.changed)||(target.protocol==='lmstudio'&&r.instances[r.changed]!==model))
         throw Error('読み込んだモデルとサーバーの応答を照合できません。再度読み込まず、一覧を更新してください。');
       model=r.changed;
@@ -673,12 +866,14 @@ $('use').onclick=()=>{
   const opt=$('model').selectedOptions[0],target=candidate;
   if(!target||!opt?.value||$('use').disabled||committing)return;
   const name=opt.value;
+  if(opt.dataset.load&&target.management==='own-window')return checkServing(target,true);
   if(!opt.dataset.load){
     if(!audio.input)return useModel(target,name,false);
     return confirmAction('この接続先で会話を続けますか？',routeText(target)+'　'+target.url+'\n'+name+
       '\n切り替え後にマイクを再開します。履歴は接続先とモデルごとに分かれます。','切り替えて続ける',()=>useModel(target,name,false));
   }
   const old=target.active?.[0];
+  if(!old&&target.protocol==='strata'&&target.remote&&!audio.input)return useModel(target,name,true);
   confirmAction(old?'モデルを切り替えますか？':'このモデルを読み込んで使いますか？',
     routeText(target)+'　'+target.url+'\n'+(old?'解放　'+old.model+'\n読み込み　'+name+'\n読み込みに失敗した場合も前のモデルは解放されます。':name+'\n読み込み前にサーバーの状態を再確認します。'),
     old?'切り替える':'読み込んで使う',()=>useModel(target,name,true));

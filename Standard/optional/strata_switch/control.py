@@ -57,7 +57,10 @@ def inventory(endpoint):
                     "unlisted":i in data.get("extra",[])} for i in data["live"]]
         available = [m for m in data["models"] if m not in endpoint.instances.values()]
         busy = False
-    return dict(active=entries, available=available, busy=busy)
+    result = dict(active=entries, available=available, busy=busy)
+    if endpoint.protocol == "strata" and (data.get("management") or data.get("switchBuild")):
+        result.update(switchBuild=data.get("switchBuild"), management=data.get("management"))
+    return result
 
 
 def lm_action(target, op, model, iid):
@@ -85,6 +88,8 @@ def apply(endpoint, op, model, iid, expected, *, replacement=None):
     state = inventory(endpoint)
     if state!=expected or state["busy"]:
         raise ValueError("状態が変わったか処理中です。一覧を更新してください。")
+    if state.get("management") == "own-window":
+        raise ValueError("専用画面でモデルを操作し、Chatで「配信を確認」を押してください。")
     strata = endpoint.protocol=="strata"
     if replacement is not None:
         if (op!="unload" or len(state["active"])!=1 or replacement not in state["available"]
@@ -111,9 +116,13 @@ def apply(endpoint, op, model, iid, expected, *, replacement=None):
             raise ValueError("Strataで操作を受け付けられませんでした。")
     else:
         iid = lm_action(endpoint, op, model, iid)
-    deadline = time.monotonic()+35
+    deadline = time.monotonic()+(330 if state.get("management")=="owner-local" else 35)
     while time.monotonic()<deadline:
         status = inventory(endpoint)
+        if status.get("management")=="owner-local" and not status["busy"] and op=="load" and not status["active"]:
+            detail=strata_status(endpoint)
+            if detail.get("controlError"):
+                raise ValueError("Strata Control で読み込めませんでした。"+str(detail["controlError"])[:100])
         if not status["busy"]:
             live = status["active"]
             if op=="unload" and all(x["instance"]!=iid for x in live):
@@ -122,7 +131,7 @@ def apply(endpoint, op, model, iid, expected, *, replacement=None):
                 raise ValueError("複数のモデルが検出されました。再読み込みせず一覧を確認してください。")
             if op=="load" and any(x["model"]==model and (strata or x["instance"]==iid) for x in live):
                 return model if strata else iid
-        time.sleep(.45)
+        time.sleep(1 if state.get("management")=="owner-local" else .45)
     raise ValueError("完了をまだ確認できません。再実行せず、少し待って一覧を更新してください。")
 
 
@@ -142,13 +151,15 @@ def manage(endpoint, db, args):
         changed = apply(endpoint,op,args.get("model"),args.get("instance"),previous[1],
                         replacement=args.get("replacement"))
         return {"ok":True,"changed":changed}
-    if endpoint.remote and endpoint.protocol=="strata" and not endpoint.pair_key:
+    if endpoint.remote and endpoint.protocol=="strata":
         if op=="preview":
+            endpoint.preview = None
             endpoint.preview = switch_client.preview(endpoint.host)
             return {"number":endpoint.preview}
         if op=="register" and endpoint.preview and args.get("number")==endpoint.preview and args.get("confirmed") is True:
             number,endpoint.preview = endpoint.preview,None
             key = switch_client.register(endpoint.host, number, True)
+            endpoint.snapshot = None
             endpoint.pair_key = key
             with db.db() as conn:
                 conn.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",(pair_name(endpoint),protect(key)))

@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "Strata Chat",
   "status": "preview",
-  "version": "1.0.0-preview.2",
+  "version": "1.0.0-preview.3",
   "language": "ja-JP",
   "platform": "Windows x64",
   "entry": "Strata Chat.exe",

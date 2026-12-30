@@ -87,6 +87,9 @@ class Endpoint:
     def request(self, path, job=None, body=None):
         client = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
         conn = client(self.host, self.port, timeout=90 if body else 8)
+        if body and self.protocol=="strata" and self.remote and self.pair_key and not self.secure and path=="/v1/chat/completions":
+            from optional.strata_switch import switch_client
+            conn = switch_client.chat_connection(self.host,self.pair_key,300) or conn
         if job:
             job.attach(conn)
         try:
@@ -94,7 +97,8 @@ class Endpoint:
                          headers=self.headers)
             res = conn.getresponse()
             if res.status != 200:
-                hint = ("APIキーとアクセス権を確認してください。" if res.status in (401,403)
+                hint = ("認証に失敗しました。共有用APIキーを入力し直してください。" if res.status == 401
+                        else "この接続先でのアクセスが拒否されました。共有設定と権限を確認してください。" if res.status == 403
                         else "サーバーの種類とポートを確認してください。")
                 error = ValueError(f"{SERVICES[self.protocol]}（{self.url}）が HTTP {res.status} を返しました。{hint}")
                 error.status = res.status
@@ -166,6 +170,9 @@ class Endpoint:
             self.running = set(ids)
             return ids
         data = self.read_json("/v1/models", job)
+        if self.protocol=="strata" and self.remote and self.pair_key and not self.secure and isinstance(data.get("data"),list):
+            from optional.strata_switch import switch_client
+            data["data"]=switch_client.model_rows(self.host,self.pair_key,data["data"])
         ids = []
         for entry in data["data"]:
             status = entry.get("status")

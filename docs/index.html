@@ -13,14 +13,14 @@ button{border:1px solid #b77b64;border-radius:20px;background:#fff5ef;padding:7p
 <video id="demo" controls preload="metadata" playsinline poster="standard-preview.jpg" src="standard-preview.mp4"></video>
 <nav aria-label="実演の再生位置"><button data-t="0">会話</button><button data-t="24">歌を頼む</button><button data-t="31.5">歌を聞く</button><button data-t="44.6">画像を頼む</button><button data-t="57">完成した画像</button></nav>
 <small>Windows・Qwen3.5 4B HauhauCS・Vulkan。Irodoriの合成音声を通常画面に入力し、実際の画面と入出力音声を再生時刻に合わせて収録しました。実マイクは使用していません。歌と画像の生成待ちを一部短縮しました。</small>
-<p><a href="https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/tag/v1.0.0-preview.2">Windows版を入手する</a>　Light・Standard・Advancedの違いは推奨LLMだけです。</p>
+<p><a href="https://github.com/ukr8b3g-cmyk/Strata-Chat-Remote/releases/tag/v1.0.0-preview.3">Windows版を入手する</a>　Light・Standard・Advancedの違いは推奨LLMだけです。</p>
 <h2>短い会話例</h2>
 <article id="examples"></article>
 <p><a href="standard-preview.mp4">実演動画を開く</a></p>
 <script>
 const demo=document.getElementById('demo');
 for(const b of document.querySelectorAll('button'))b.onclick=()=>{demo.currentTime=+b.dataset.t;demo.play()};
-const base=location.hostname.endsWith('.github.io')?'https://raw.githubusercontent.com/ukr8b3g-cmyk/Strata-Chat-Remote/v1.0.0-preview.2/Standard/docs/demo/':'../Standard/docs/demo/';
+const base=location.hostname.endsWith('.github.io')?'https://raw.githubusercontent.com/ukr8b3g-cmyk/Strata-Chat-Remote/v1.0.0-preview.3/Standard/docs/demo/':'../Standard/docs/demo/';
 for(const [file,title] of [['01-start','最初のあいさつ'],['02-flowers','花の色を覚える（ケイ）'],['03-meeting','北口から南口に訂正'],['04-switch','割り込みと計算'],['05-flowers','花の色を覚える（ユイ）']]){
  const card=document.createElement('section'),audio=document.createElement('audio');
  audio.controls=true;audio.preload='none';audio.src=base+file+'.mp3';audio.setAttribute('aria-label',title);

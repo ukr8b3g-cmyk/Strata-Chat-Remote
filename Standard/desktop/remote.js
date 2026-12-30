@@ -9,10 +9,10 @@
     const el=$('operate'), item=$('target').value?selected():null;
     $('targetName').textContent=item?[item.model,item.instance&&item.instance!==item.model?'ID  '+item.instance:''].filter(Boolean).join('\n'):'';
     el.textContent=!item?'モデルを選んでください':item.live?'メモリから解放':state.active.length?'会話モデルに選択':'読み込む';
-    el.disabled=!item||pending||state?.busy||!!item.unlisted||
+    el.disabled=state?.management==='own-window'||!item||pending||state?.busy||!!item.unlisted||
       (item.live&&!item.instance);
     if(!pending&&state){
-      note(state.busy?'処理中です。終了後に一覧を更新してください。':
+      note(state.management==='own-window'?'専用画面で読み込み・解放を行ってください。':state.busy?'処理中です。終了後に一覧を更新してください。':
         item?.unlisted?'保存済み一覧と一致しません。サーバー側で確認してください。':
         item&&!item.live&&state.active.length?'接続設定で切り替え方法を選べます。':'');
     }
@@ -27,8 +27,11 @@
     $('target').replaceChildren(new Option('操作するモデルを選ぶ',''));
     entries.forEach((x,i)=>$('target').add(new Option((x.unlisted?'要確認':x.live?'読み込み済み':'保存済み')+' · '+x.model,String(i))));
   }
-  function mode(){
-    const pairing=candidate.remote&&candidate.protocol==='strata'&&!candidate.paired;
+  function mode(force=false){
+    const supported=candidate.remote&&candidate.protocol==='strata';
+    const pairing=supported&&(force||!candidate.paired);
+    $('renewPair').hidden=!supported||!candidate.paired;
+    $('renewPair').textContent=pairing?'登録を変更せず戻る':'登録済みのPCを再登録';
     $('pair').hidden=!pairing;
     $('inventory').hidden=pairing;
     return pairing;
@@ -77,6 +80,12 @@
         display(await request('list'));
       }));
   };
+  $('renewPair').onclick=()=>{
+    if(pending||!candidate.paired)return;
+    number='';$('digits').textContent='';$('register').disabled=true;
+    if(mode($('pair').hidden))note('通常は再登録不要です。番号の表示だけでは登録は変わりません。');
+    else $('reload').click();
+  };
   $('previewNumber').onclick=()=>run('番号を確認しています…',async()=>{
     number='';$('digits').textContent='';
     number=(await request('preview')).number;
@@ -84,10 +93,10 @@
     note('両方のPCで同じ番号になっていることを確認してください。');
   });
   $('register').onclick=()=>confirmAction('別PCに新しく登録しますか？',
-    'この操作で別PCにある以前の登録が置き換わります。常用版の登録がある場合はキャンセルして「登録済みの別PCから取得」を選んでください。',
+    'この操作で別PCにある以前の登録が置き換わります。常用版と共有している場合はキャンセルし、常用版側で再登録してください。',
     '新しく登録',()=>run('別PCで接続元を確認し、承認してください。',async()=>{
       const result=await request('register',{number,confirmed:true});
-      number='';candidate.paired=result.paired;
+      number='';$('digits').textContent='';candidate.paired=result.paired;
       mode();display(await request('list'));
     }));
 })();

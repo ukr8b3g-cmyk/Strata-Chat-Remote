@@ -33,7 +33,7 @@ BASE = [
     "optional/creation/notices/WORLD.txt",
     "tests/creation.cjs", "tests/dialogue_audio.py", "tests/dialogue_live.py", "tests/listening.py",
     "tests/test_dialogue_scope.py", "tests/test_creation.py", "docs/human/CREATE.md", "docs/llm/DAILY.md",
-    "optional/strata_switch/StrataModelSwitch-LAN.exe", "optional/strata_switch/ModelSwitch.cs",
+    "optional/strata_switch/StrataModelSwitch-LAN.exe", "optional/strata_switch/ModelSwitch.cs", "optional/strata_switch/owner_runtime.py",
     "optional/strata_switch/switch_client.py", "optional/strata_switch/registered.py",
     "optional/strata_switch/control.py", "desktop/remote.js",
     "tools/build_template.py", "tools/create_voice.py", "tools/setup.py",

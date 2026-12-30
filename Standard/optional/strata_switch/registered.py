@@ -30,6 +30,27 @@ def protect(value, decrypt=False):
         ct.windll.kernel32.LocalFree(ct.c_void_p(dst.ptr))
 
 
+def remote_address():
+    """Read only the LAN address. No credentials or network access."""
+    file = Path(os.environ["LOCALAPPDATA"]) / "StrataChat" / "chat.sqlite3"
+    if not file.is_file():
+        return ""
+    try:
+        db = sqlite3.connect(file.as_uri()+"?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT host,port FROM config WHERE id=1").fetchone()
+        finally:
+            db.close()
+        if not row or not row[0] or not isinstance(row[1], int):
+            return ""
+        host, port = row
+        address = f"[{host}]" if ":" in host else host
+        ep = Endpoint(f"http://{address}:{port}", "strata", "", True)
+        return ep.url if ep.remote and ep.host == host and ep.port == port else ""
+    except (sqlite3.Error, ValueError, TypeError):
+        return ""
+
+
 def existing(protocol, allow_lan):
     if type(allow_lan) is not bool or protocol not in ("strata", "lmstudio"):
         raise ValueError("登録済みの接続先を確認してください。")

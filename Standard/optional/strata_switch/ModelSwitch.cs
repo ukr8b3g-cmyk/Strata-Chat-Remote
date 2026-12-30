@@ -1,4 +1,4 @@
-using System.Net.Security;
+﻿using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System;
 using System.IO;
@@ -34,11 +34,11 @@ class ModelSwitch {
     static string Issue(){
         using(var rsa=new RSACng(2048)){
             var req=new CertificateRequest("CN=StrataModelSwitch",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
-            var c=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(6));
+            var c=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(24).AddMinutes(1));
             c=new X509Certificate2(c.Export(X509ContentType.Pfx));using(var hash=SHA256.Create()){
                 var bytes=hash.ComputeHash(c.RawData);
                 var digits=(BitConverter.ToUInt64(bytes,0)%1000000000000UL).ToString("D12");
-                lock(gate){cert=c;expires=DateTime.UtcNow.AddMinutes(5);}
+                lock(gate){cert=c;expires=DateTime.UtcNow.AddHours(24);}
                 return digits.Substring(0,4)+" "+digits.Substring(4,4)+" "+digits.Substring(8);
             }
         }
@@ -184,9 +184,84 @@ class ModelSwitch {
         if(mode=="on"||mode=="off")a["mtp"]=mode;
         return a;
     }
+    sealed class SwitchFailure:Exception { public SwitchFailure(string message):base(message){} }
+    static SwitchFailure Failure(string stage,int status,string code){
+        string label=stage=="list"?"一覧取得":stage=="unload"?"解放":stage=="install"?"画像準備":"読み込み";
+        string reason="別PCのStrataでモデルの状態を確認し、一覧を更新してください。";
+        if(code=="own-window")reason="別PCのStrataが本体画面からの操作に限定されています。要求は送信していません。別PCのStrataで操作後、一覧を更新してください。";
+        else if(code=="check-running"||status==423||status==409)reason="別PCで処理中または操作が競合しています。完了後に一覧を更新してください。";
+        else if(status==403||status==401)reason="別PCのStrataが管理操作を拒否しました。別PCのStrata本体で操作し、一覧を更新してください。";
+        else if(code=="timeout")reason="別PCのStrataが時間内に応答しませんでした。再操作の前に一覧を更新してください。";
+        else if(code=="offline"||status==404)reason="別PCのStrataの起動とModel Switchの管理ポートを確認してください。";
+        else if(code=="invalid-response")reason="別PCのStrataの応答形式と管理ポートを確認してください。";
+#if !TEST && !PAIR_TEST
+        Record("stage="+stage+" status="+(status==0?"-":status.ToString())+" code="+code);
+#endif
+        return new SwitchFailure(label+" ["+(status==0?"":"HTTP "+status+" ")+code+"] "+reason);
+    }
+    static string SafeCode(HttpWebResponse response){
+        try{
+            using(var reader=new StreamReader(response.GetResponseStream(),Utf)){
+                var buffer=new char[4096];
+                int n=reader.ReadBlock(buffer,0,buffer.Length);
+                var data=Map(Json.DeserializeObject(new string(buffer,0,n)));
+                var error=Field(data,"error");
+                var code=(Field(data,"code")??Field(Map(error),"code")??error) as string;
+                switch(code){
+                    case "bad-token":case "bad-host":case "bad-site":case "bad-origin":case "check-running":return code;
+                }
+            }
+        }catch(Exception){}
+        return "rejected";
+    }
+    const string Build="20261230-R5";
+    static string RegistrationId(){
+        var key=Key;
+        if(key==null)return "";
+        using(var sha=SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(Utf.GetBytes("StrataPair-ID:"+Utf.GetString(key))),0,6).Replace("-","");
+    }
+    static bool OwnWindow(int port){
+            {
+                var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+port+"/api/health");
+                req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=req.ReadWriteTimeout=3000;
+                using(var res=(HttpWebResponse)req.GetResponse())
+                using(var reader=new StreamReader(res.GetResponseStream(),Utf)){
+                    var health=Map(Json.DeserializeObject(reader.ReadToEnd()));
+                    var strict=Field(health,"ownWindow");
+
+                    if(res.StatusCode!=HttpStatusCode.OK||!object.Equals(Field(health,"ok"),true)||
+                         (health.ContainsKey("ownWindow")&&!(strict is bool)))throw new InvalidDataException();
+                    return object.Equals(strict,true);
+                }
+            }
+    }
+    static string AccessMode(){
+        try{return OwnWindow(HostPort)?"own-window":"standard";}
+        catch(Exception){return "unknown";}
+    }
     static dynamic Local(Dictionary<string,object> args,string release=null,bool prepare=false){
+        string stage=release!=null?"unload":args==null?"list":prepare?"install":"load";
+        bool checking=stage!="list";
+        try{
+            int port=HostPort;
+            if(checking){
+                try{if(OwnWindow(port)&&stage!="load")throw Failure(stage,0,"own-window");}
+                catch(InvalidDataException){throw Failure(stage,0,"invalid-response");}
+            }
+            return SendNative(args,release,prepare,port);
+        }catch(WebException e){
+            using(var res=e.Response as HttpWebResponse){
+                if(res!=null)throw Failure(stage,(int)res.StatusCode,SafeCode(res));
+                throw Failure(stage,0,e.Status==WebExceptionStatus.Timeout?"timeout":"offline");
+            }
+        }catch(IOException){throw Failure(stage,0,"offline");}
+        catch(ArgumentException){throw Failure(stage,0,"invalid-response");}
+        catch(InvalidOperationException){throw Failure(stage,0,"invalid-response");}
+    }
+    static object SendNative(Dictionary<string,object> args,string release,bool prepare,int port){
         bool load=args!=null;
-        var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+HostPort+"/api/native"+(load?"/operations":release!=null?"/instances/"+release+"/unload":""));
+        var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+port+"/api/native"+(load?"/operations":release!=null?"/instances/"+release+"/unload":""));
         req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;
         if(release!=null){req.Method="POST";req.ContentLength=0;}
         if(load){
@@ -194,9 +269,106 @@ class ModelSwitch {
             req.Method="POST";req.ContentType="application/json";req.ContentLength=body.Length;
             using(var output=req.GetRequestStream())output.Write(body,0,body.Length);
         }
-        using(var response=req.GetResponse())
+        using(var response=(HttpWebResponse)req.GetResponse())
         using(var reader=new StreamReader(response.GetResponseStream(),Utf))
-            return Json.DeserializeObject(reader.ReadToEnd());
+        {
+            int status=(int)response.StatusCode;
+            string stage=release!=null?"unload":load?(prepare?"install":"load"):"list";
+            if(status>=300)throw Failure(stage,status,"redirect");
+            string raw=reader.ReadToEnd();
+            if(release!=null&&String.IsNullOrWhiteSpace(raw))return null;
+            var result=Map(Json.DeserializeObject(raw));
+            if(result==null)throw Failure(stage,status,"invalid-response");
+            return result;
+        }
+    }
+    static readonly object ownerLock=new object();
+    static string ownerModel,ownerId,ownerJob,ownerError,ownerKey;
+    static int ownerPort;
+    static bool ownerWork;
+    static string ControlDir(){
+        var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Strata","components","control");
+        try{
+            string folder=Map(Json.DeserializeObject(File.ReadAllText(Path.Combine(root,"active.json"))))["folder"] as string;
+            if(!System.Text.RegularExpressions.Regex.IsMatch(folder,@"^\d+\.\d+\.\d+[-a-zA-Z0-9.]*$"))return null;
+            string dir=Path.Combine(root,folder);
+            if(File.Exists(Path.Combine(dir,"python","python.exe"))&&File.Exists(Path.Combine(dir,"strata_control","management.py")))return dir;
+        }catch(Exception){}
+        string bundled=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Strata","control");
+        return File.Exists(Path.Combine(bundled,"strata_control","management.py"))?bundled:null;
+    }
+    static void OwnerAction(string model,string stopId,string dir){
+        bool start=stopId==null;
+        if(!System.Text.RegularExpressions.Regex.IsMatch(model,@"\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,155}\z"))throw new ArgumentException();
+        ownerJob=RandomHex();ownerWork=true;ownerError=null;
+        if(start)ownerKey=RandomHex()+RandomHex();
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+            string reason="Control起動失敗";
+            try{
+                var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Strata");
+                var pi=new System.Diagnostics.ProcessStartInfo(Path.Combine(dir,"python","python.exe"),"-B -X utf8 - "+model+(start?" start":" stop "+stopId));
+                pi.WorkingDirectory=dir;pi.UseShellExecute=false;pi.RedirectStandardInput=true;pi.RedirectStandardOutput=true;pi.RedirectStandardError=true;pi.CreateNoWindow=true;
+                var env=pi.EnvironmentVariables;
+                foreach(string k in new[]{"PYTHONHOME","PYTHONPATH","PYTHONSTARTUP","VIRTUAL_ENV"})env.Remove(k);
+                env["STRATA_CONTROL_DIR"]=dir;env["STRATA_COMPONENTS_DIR"]=Path.Combine(root,"components");env["STRATA_SETTINGS_FILE"]=Path.Combine(root,"app-settings.json");
+                env["PYTHONNOUSERSITE"]="1";env["STRATA_NO_ACQUIRE"]="1";env["STRATA_API_KEY"]=ownerKey;
+                using(var p=System.Diagnostics.Process.Start(pi)){
+                    p.BeginErrorReadLine();
+                    using(var src=typeof(ModelSwitch).Assembly.GetManifestResourceStream("owner.py")){
+                        src.CopyTo(p.StandardInput.BaseStream);p.StandardInput.Close();
+                    }
+                    string line=p.StandardOutput.ReadToEnd().Trim();p.WaitForExit();
+                    var result=Map(new JavaScriptSerializer().DeserializeObject(line.Substring(line.LastIndexOf('\n')+1)));
+                    if(p.ExitCode!=0){reason="Control "+Field(result,"reason")+" (step "+Field(result,"step")+")";throw new IOException();}
+                    if(start){
+                        string id=result["instance"] as string;
+                        int port=Convert.ToInt32(result["port"]);
+                        if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[0-9a-f]{32}\z")||port<1024||port>65535)throw new IOException();
+                        lock(ownerLock){ownerModel=model;ownerId=id;ownerPort=port;}
+                    }else lock(ownerLock){ownerModel=null;ownerId=null;ownerPort=0;ownerKey=null;}
+                }
+            }catch(Exception){lock(ownerLock){ownerError=reason;}}
+            finally{lock(ownerLock){ownerWork=false;}}
+        });
+    }
+    static HttpWebRequest OwnerRequest(string path){
+        var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:"+ownerPort+path);
+        req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=path=="/v1/models"?3500:300000;
+        req.Headers["Authorization"]="Bearer "+ownerKey;
+        return req;
+    }
+    static bool OwnerReady(){
+        if(ownerPort==0||ownerWork)return false;
+        try{
+            using(var res=OwnerRequest("/v1/models").GetResponse())
+            using(var sr=new StreamReader(res.GetResponseStream(),Utf)){
+                foreach(var row in Rows(Map(Json.DeserializeObject(sr.ReadToEnd()))["data"]))
+                    if(object.Equals(Field(Map(row),"id"),ownerModel))return true;
+            }
+        }catch(Exception){}
+        return false;
+    }
+    // No caller-provided URL, HTTP headers or engine arguments are forwarded.
+    static void Chat(NetworkStream stream,string nonce,byte[] secret,string digest){
+        if(!OwnerReady())return;
+        byte[] len=new byte[4];ReadBytes(stream,len);
+        int n=IPAddress.NetworkToHostOrder(BitConverter.ToInt32(len,0));
+        if(n<=0||n>8388608)return;
+        byte[] body=new byte[n];ReadBytes(stream,body);
+        using(var sha=SHA256.Create())if(!Equal(Convert.ToBase64String(sha.ComputeHash(body)),digest))return;
+        var obj=Map(Json.DeserializeObject(Utf.GetString(body)));
+        if(!object.Equals(Field(obj,"model"),ownerModel)||!obj.ContainsKey("messages"))return;
+        var req=OwnerRequest("/v1/chat/completions");req.Method="POST";req.ContentType="application/json";req.ContentLength=n;
+        using(var output=req.GetRequestStream())output.Write(body,0,n);
+        HttpWebResponse res;
+        try{res=(HttpWebResponse)req.GetResponse();}catch(WebException e){res=e.Response as HttpWebResponse;if(res==null)return;}
+        using(res)using(var input=res.GetResponseStream()){
+            var head=Utf.GetBytes("HTTP/1.1 "+(int)res.StatusCode+" Response\r\nConnection: close\r\nContent-Type: "+(res.ContentType.StartsWith("text/event-stream")?"text/event-stream":"application/json")+"\r\n\r\n");
+            stream.Write(head,0,head.Length);input.CopyTo(stream);
+        }
+    }
+    static void ReadBytes(Stream s,byte[] b){
+        int off=0;while(off<b.Length){int n=s.Read(b,off,b.Length-off);if(n==0)throw new EndOfStreamException();off+=n;}
     }
     static object Run(string command){
         dynamic state=Local(null);
@@ -277,7 +449,22 @@ class ModelSwitch {
             }
             if(instance!=null&&instance!=lastRemote&&!busy)reference[id]=settings;
         }
-        if(command=="list")return new{models=names,live=live,busy=busy,reading=reading,instances=ids,actual=actual,reference=reference,drafting=drafting,images=images,visionSetup=1,operation=operation,operationId=pendingJob};
+        string access=AccessMode();
+        lock(ownerLock){
+            var dir=ControlDir();
+            if((access=="own-window"&&live.Count==0&&dir!=null&&typeof(ModelSwitch).Assembly.GetManifestResourceInfo("owner.py")!=null)||ownerWork||ownerId!=null){
+                bool ready=OwnerReady();
+                if(ready){live.Add(ownerModel);ids[ownerModel]=ownerId;}
+                if(command=="list")return new{switchBuild=Build,management="owner-local",relay=ready?ownerModel:null,models=names,live=live,busy=busy||ownerWork,reading=reading,instances=ids,actual=actual,reference=reference,drafting=new object(),images=new object(),visionSetup=0,operation=ownerWork?"running":ownerError!=null?"failed":ready?"done":null,operationId=ownerJob,controlError=ownerError};
+                if(ownerWork||busy||dir==null)return new{error="Strata Controlの処理中です。"};
+                if(ownerId!=null&&command=="unload:"+ownerId)OwnerAction(ownerModel,ownerId,dir);
+                else if(command.StartsWith("load:")&&names.Contains(command.Substring(5))&&live.Count==0&&ownerId==null)
+                    OwnerAction(command.Substring(5),null,dir);
+                else return new{error="保存済みのモデルを確認してください。別のモデルは停止していません。"};
+                return new{accepted=true,operationId=ownerJob};
+            }
+        }
+        if(command=="list")return new{switchBuild=Build,management=access,models=names,live=live,busy=busy,reading=reading,instances=ids,actual=actual,reference=reference,drafting=drafting,images=images,visionSetup=1,operation=operation,operationId=pendingJob};
         if(command.StartsWith("unload:",StringComparison.Ordinal)){
             string instance=command.Substring(7);
             if(busy||live.Count!=1||!ids.ContainsKey(live[0])||ids[live[0]]!=instance||
@@ -332,6 +519,7 @@ class ModelSwitch {
                 if(build==null||live.Count>0&&!live.Contains(target))return new{error="画像の準備条件が変わりました。配信中のモデルと画像設定を再確認してください。"};
                 args=PrepareArgs(row,build,profile,saved,draft);
             }
+            if(live.Count>0&&AccessMode()=="own-window")throw Failure("load",0,"own-window");
             var job=Map((object)Local(args,null,prepare));
             pendingJob=Field(job,"id") as string;
             pending=target;pendingPicture=picture;
@@ -366,8 +554,13 @@ class ModelSwitch {
             byte[] secret=Key;
             if(secret==null||!Equal(parts[0],Sign(msg,secret)))return;
             object reply;
-            try{reply=Run(Utf.GetString(Convert.FromBase64String(parts[1])));}
-            catch(WebException){reply=new{error="Strataが応答しないか、操作を拒否しました。起動状態と処理中のリクエストを確認してください。"};}
+            string command=Utf.GetString(Convert.FromBase64String(parts[1]));
+            if(command.StartsWith("relay:")){
+                writer.WriteLine(Sign("ready:"+nonce+":"+command,secret));
+                Chat(stream,nonce,secret,command.Substring(6));return;
+            }
+            try{reply=Run(command);}
+            catch(SwitchFailure e){reply=new{error=e.Message};}
             catch(Exception){reply=new{error="このStrataのモデル情報を確認できません。バージョンをご確認ください。"};}
             string data=Convert.ToBase64String(Utf.GetBytes(Json.Serialize(reply)));
             writer.WriteLine(Sign("res:"+nonce+":"+data,secret)+" "+data);
@@ -390,7 +583,7 @@ class ModelSwitch {
 #if PAIR_TEST
     static void Main(){
         Store=Console.ReadLine();Console.WriteLine(Issue());
-        Identity=RandomHex();expires=DateTime.UtcNow.AddMinutes(5);
+        Identity=RandomHex();expires=DateTime.UtcNow.AddHours(24);
         var s=new TcpListener(IPAddress.Parse(Bind),Port);s.Start();
         new System.Threading.Thread(Discover){IsBackground=true}.Start();
         Console.WriteLine("ready");Listen(s);
@@ -594,7 +787,7 @@ class ModelSwitch {
         bool first;
         using(var instance=new System.Threading.Mutex(true,@"Local\StrataModelSwitchRemoteDigits",out first)){
         if(!first){
-            if(!fromStartup)MessageBox.Show("起動済みです。通知領域のアイコンをクリックしてください。");
+            if(!fromStartup)MessageBox.Show("すでに別の Model Switch が動いているため、この版は起動しませんでした。通知領域で動作中の版を確認してください。");
             else{
                 runtimeLog=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"StrataModelSwitchRemote","lifecycle.log");
                 Record(delayedRun?"自動起動（30秒後）・起動済みのため省略":"自動起動・起動済みのため省略");
@@ -611,6 +804,7 @@ class ModelSwitch {
             RecordStartup("開始・保存設定を確認中");
             Store=Path.Combine(dir,"pair.dat");
             if(File.Exists(Store))Key=ProtectedData.Unprotect(File.ReadAllBytes(Store),null,DataProtectionScope.CurrentUser);
+            Record("build="+Build);
             string idFile=Path.Combine(dir,"device.id"),settings=Path.Combine(dir,"ports.txt");
             if(!File.Exists(idFile))File.WriteAllText(idFile,RandomHex());
             Identity=File.ReadAllText(idFile);
@@ -633,25 +827,30 @@ class ModelSwitch {
             Record("待ち受け開始");
             new System.Threading.Thread(()=>Listen(listener)){IsBackground=true}.Start();
             new System.Threading.Thread(Discover){IsBackground=true}.Start();
-            var form=new Form{Text="Strata Model Switch  •  画像対応版",ClientSize=new Size(570,592),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Yu Gothic UI",10)};
+            var form=new Form{Text="Strata Model Switch  •  R5",ClientSize=new Size(570,592),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Yu Gothic UI",10)};
             var address=new Label{Left=18,Top=14,Width=534,Text="LAN を確認中…",AutoEllipsis=true};
             var state=new Label{Left=18,Top=46,Width=535,Height=26};
             var code=new TextBox{Left=18,Top=163,Width=241,ReadOnly=true,Font=new Font("Consolas",14)};
-            var renew=new Button{Text="登録コードを発行（5分間）",Left=288,Top=161,Width=218,Height=34};
+            var renew=new Button{Text="登録コードを発行（24時間）",Left=288,Top=161,Width=218,Height=34};
             var allow=new Button{Text="LAN通信を許可（管理者）",Left=316,Top=292,Width=233,Height=34};
-            var guide=new Label{Left=18,Top=76,Width=534,Height=83,Text="① このPCで「登録コードを発行」を押します。\r\n② メインPCの Strata Chat で「接続先」→「Strata のリモート操作」\r\n③ 「番号を表示」を押し、同じ番号なら登録します。入力は不要です。\r\n④ このPCに確認が出たら、接続元を確認して「はい」を押します。"};
+            var guide=new Label{Left=18,Top=76,Width=534,Height=83,Text="常用版　接続先 → Strata のリモート操作 → 番号を表示\r\nStandard　接続設定 → リモート → Strata → 一覧を更新\r\n「番号を表示」を押し、両方の番号を確認します。\r\n番号の入力は不要です。別PCからの初回登録だけ確認してください。"};
+            string registrationGuide=guide.Text;
             var remaining=new Label{Left=18,Top=204,Width=535,Height=25};
             form.Controls.AddRange(new Control[]{guide,remaining,
-                new Label{Left=18,Top=231,Width=535,Height=53,Text="5分で切れるのは未使用の番号だけです。保存すれば次回の登録は不要です。\r\nモデルを切り替えるときはこのアプリを起動しておいてください。"},
+                new Label{Left=18,Top=231,Width=535,Height=53,Text="番号は24時間・1回限り。終了や再発行で無効になります。保存済みの登録は継続します。\r\nモデルを切り替えるときはこのアプリを起動しておいてください。"},
                 new Label{Left=18,Top=288,Width=296,Height=58,Text="別のPCから接続できない場合のみ →\r\n許可済みなら毎回押す必要はありません。"},
                 new Label{Left=18,Top=338,Width=535,Text="Strata の配信ポート（通常は変更不要）"}});
             allow.Click+=(s,e)=>Firewall();
-            renew.Click+=(s,e)=>{try{code.Text=Issue();}catch(Exception error){MessageBox.Show(error.Message);}};
+            renew.Click+=(s,e)=>{
+
+                try{code.Text=Issue();}catch(Exception error){MessageBox.Show(error.Message);}};
             var local=new NumericUpDown{Left=125,Top=363,Width=92,Maximum=65535,Minimum=1,Value=HostPort};
             var lan=new NumericUpDown{Left=330,Top=363,Width=92,Maximum=65535,Minimum=1,Value=SharePort};
             EventHandler save=(s,e)=>{HostPort=(int)local.Value;SharePort=(int)lan.Value;File.WriteAllLines(settings,new[]{HostPort.ToString(),SharePort.ToString()});};
             local.ValueChanged+=save;lan.ValueChanged+=save;
             var native=new Label{Left=18,Top=399,Width=460,Text="Strata を確認中…"};
+            Action layout=null;
+            bool expanded=false,showSetup=false;
             var timer=new Timer{Interval=1000};
             int tick=0;bool checking=false;
             timer.Tick+=(s,e)=>{
@@ -659,13 +858,20 @@ class ModelSwitch {
                 if(cert==null||seconds<=0){
                     code.Clear();
                     remaining.Text=cert!=null?"期限切れです。登録が必要なら再発行してください。":"";
-                }else remaining.Text=String.Format("登録期限まで {0}:{1:00}　　1回限り・他人に伝えないでください",seconds/60,seconds%60);
-                state.Text=Key==null?"未登録　｜　Strata のモデル切り替え専用です。LM Studio には不要です。":"登録済み "+pairedAddress+(File.Exists(Store)?"　保存済み・再登録は不要です。":"　今回のみ・終了後は再登録してください。")+"";
+                }else remaining.Text=String.Format("残り {0:00}:{1:00}:{2:00}　　番号は他人に伝えないでください",seconds/3600,seconds/60%60,seconds%60);
+                bool registered=Key!=null;
+                bool issued=cert!=null&&seconds>0;
+                if(showSetup!=(!registered||issued)){showSetup=!registered||issued;if(layout!=null)layout();}
+                renew.Text=issued?"番号を再発行（24時間）":registered?"再登録用の番号を発行":"登録コードを発行（24時間）";
+                if(registered&&!issued){
+                    guide.Text="このPCは登録済みです。番号の入力や再発行は不要です。\r\n常用版　接続先 → セカンドPCの Strata → モデル\r\nStandard　接続設定 → リモート → Strata → 一覧を更新\r\nモデルを選び「読み込んで使う」を押してください。";
+                }else guide.Text=registrationGuide;
+                state.Text=Key==null?"未登録　｜　Strata のモデル切り替え専用です。LM Studio には不要です。":"登録ID "+RegistrationId()+"  "+pairedAddress+(File.Exists(Store)?"　保存済み・再登録は不要です。":"　今回のみ・終了後は再登録してください。")+"";
                 if(tick++%10==0&&!checking){
                     checking=true;
                     System.Threading.Tasks.Task.Run(()=>{
                         string result,addresses=Addresses();
-                        try{var info=Map(Local(null));result=info.ContainsKey("installed")?"Strata 接続済み · 端末 "+Identity.Substring(0,8):"モデル管理APIの形式が異なります";}
+                        try{var info=Map(Local(null));string mode=AccessMode();result=info.ContainsKey("installed")?(mode=="own-window"?(ControlDir()!=null?"R5 · 専用画面 · Strata Control":"R5 · Strata Controlが見つかりません"):mode=="unknown"?"Strata 接続済み · 操作権限は未確認":"Strata 接続済み · 端末 "+Identity.Substring(0,8)):"モデル管理APIの形式が異なります";}
                         catch{result="Strata の起動とローカルポートを確認してください";}
                         try{form.BeginInvoke(new Action(()=>{address.Text=addresses;native.Text=result;checking=false;}));}
                         catch(InvalidOperationException){} // Closed while checking Strata.
@@ -754,6 +960,31 @@ class ModelSwitch {
                 timer.Stop();
             };
             form.Controls.AddRange(new Control[]{auto,hide,exit,log});
+            var details=new Button{Left=238,Width=186,Height=32,Text="詳細設定"};
+            var advanced=new List<Control>();
+            foreach(Control item in form.Controls){
+                if(item.Top>=230&&item!=native&&item!=hide&&item!=exit)advanced.Add(item);
+            }
+            form.Controls.Add(details);
+            layout=()=>{
+                form.SuspendLayout();
+                bool setup=expanded||showSetup;
+                foreach(Control item in advanced)item.Visible=expanded;
+                code.Visible=renew.Visible=remaining.Visible=setup;
+                guide.Visible=setup;
+                native.Top=expanded?399:setup?233:79;
+                native.Width=535;
+                int bottom=expanded?580:setup?270:120;
+                hide.Top=exit.Top=details.Top=bottom;
+                details.Text=expanded?"詳細を閉じる":"詳細設定";
+                form.ClientSize=new Size(570,bottom+50);
+                form.ResumeLayout();
+            };
+            details.Click+=(s,e)=>{expanded=!expanded;layout();};
+            showSetup=Key==null;
+            state.Text=showSetup?"未登録":"登録済み・再登録は不要です。";
+            if(!showSetup)renew.Text="再登録用の番号を発行";
+            layout();
             using(var tray=new NotifyIcon{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text=form.Text,Visible=true}){
                 tray.Click+=(s,e)=>{form.Show();form.WindowState=FormWindowState.Normal;form.Activate();};
                 if(fromStartup)form.Shown+=(s,e)=>{

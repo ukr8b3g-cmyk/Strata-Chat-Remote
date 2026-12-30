@@ -301,8 +301,16 @@ dialog .actions {margin-top:auto}
 #choose svg {width:16px}
 #start p {text-wrap:balance}
 #auth {color:var(--minor);font-size:14px}
+#network #sourceHelp {font-size:14px;line-height:1.55;color:var(--minor)}
+#network #modelDetail,#network #serverResult,#network #networkNote {overflow-wrap:anywhere}
+#network #auth .keyEntry {display:flex;gap:8px;align-items:center;width:100%}
+#network #auth #toggleKey {flex:0 0 5em;width:auto;margin:0}
+#network #auth #key {flex:1 1 0;width:0}
+#auth #key {min-width:0;width:100%;margin:0}
+#auth #key::-ms-reveal {display:none}
+#auth #toggleKey {padding-inline:4px;white-space:nowrap}
 #auth label {margin-top:8px;color:var(--white)}
-#auth:has(input:not(:placeholder-shown)) summary {color:var(--accent)}
+#auth:has(#key:not(:placeholder-shown)) summary {color:var(--accent)}
 #network .content {gap:13px}
 #network #discover {background:var(--soft);color:var(--accent);border-color:var(--stroke)}
 #network #discover:hover:enabled {background:var(--bubble)}

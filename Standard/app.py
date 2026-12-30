@@ -149,11 +149,35 @@ class Session:
             self.pending = self.chosen = None
             self.models = []
 
+    @staticmethod
+    def key_slot(target):
+        return "api-key/" + target.protocol + "/" + hashlib.sha256(target.url.encode()).hexdigest()
+
+    def reveal_key(self, obj):
+        with self.control_lock, self.lock:
+            _, target, _ = self.resolve(obj)
+            entered = Endpoint(obj["url"], obj["protocol"], "", obj.get("lan"))
+            if (target.url != entered.url or target.protocol != entered.protocol
+                    or target.remote != entered.remote or getattr(target, "key_source", None) not in ("saved", "registered")):
+                raise ValueError("この接続先の保存キーを確認できません。")
+            auth = target.headers.get("Authorization", "")
+            if not auth.startswith("Bearer "):
+                raise ValueError("保存されたAPIキーがありません。")
+            return {"value": auth[7:]}
+
+    def forget_key(self, obj):
+        target = Endpoint(obj["url"], obj["protocol"], "", obj.get("lan"))
+        with self.control_lock, self.history.db() as db:
+            db.execute("DELETE FROM settings WHERE name=?", (self.key_slot(target),))
+
     def connect(self, obj):
         # A lookup must never cancel a conversation or point it at the server being inspected.
         with self.lock:
             self.pending = None
         registered = obj.get("registered") is True
+        key = (obj.get("key") or "").strip()
+        if key and obj.get("reuse"):
+            raise ValueError("新しいAPIキーで一覧を取得し直してください。")
         if obj.get("protocol")=="builtin":
             with self.setup.lock:
                 if not self.setup.alive() or not self.setup.endpoint:
@@ -173,14 +197,62 @@ class Session:
             target = existing(obj["protocol"], obj.get("lan"))
             target.registered = True
         else:
-            target = Endpoint(obj["url"], obj["protocol"], obj.get("key", ""), obj.get("lan"))
+            target = Endpoint(obj["url"], obj["protocol"], "", obj.get("lan"))
             if target.remote and target.protocol == "strata":
                 from optional.strata_switch.registered import pair_name, protect
                 target.pair_key = protect(self.history.get(pair_name(target)), True)
         if target.remote != (obj.get("lan") is True):
             raise ValueError("選択したPCと実際の接続先が一致しません。")
+        save_key = False
+        matching_auth = None
+        if not getattr(target, "native", False) and not obj.get("reuse"):
+            from optional.strata_switch.registered import protect
+            if registered and key and obj.get("url", "").strip():
+                entered = Endpoint(obj["url"], target.protocol, "", target.remote)
+                if entered.url != target.url:
+                    raise ValueError("入力先と登録先が異なるためAPIキーを送信しませんでした。接続先を確認してください。")
+            slot = self.key_slot(target)
+            stored = self.history.get(slot)
+            if target.remote and target.protocol == "strata" and not registered and obj.get("useMatchingProfile") is True:
+                from optional.strata_switch.registered import remote_address, existing
+                if target.url == remote_address():
+                    try:
+                        profile = existing("strata", True)
+                    except (ValueError, OSError):
+                        profile = None
+                    if profile and profile.url == target.url:
+                        if not target.pair_key:
+                            target.pair_key = profile.pair_key
+                        if not key:
+                            matching_auth = profile.headers.get("Authorization")
+                            if not stored and matching_auth:
+                                target.headers["Authorization"] = matching_auth
+            target.key_source = "registered" if target.headers.get("Authorization") else "none"
+            if key:
+                target.key_source = "session"
+                save_key = obj.get("saveKey") is True
+            elif stored:
+                key = protect(stored, True)
+                target.key_source = "saved"
+            if key:
+                if not key.isascii() or not key.isprintable():
+                    raise ValueError("APIキーを確認してください。")
+                target.headers["Authorization"] = "Bearer " + key
         nonce = secrets.token_hex(16)
-        ids = target.models()
+        try:
+            ids = target.models()
+        except ValueError as error:
+            # Only a rejected saved key may fall back to the exact matching profile.
+            if (getattr(error, "status", None) != 401 or not matching_auth
+                    or target.key_source != "saved" or matching_auth == target.headers.get("Authorization")):
+                raise
+            target.headers["Authorization"] = matching_auth
+            ids = target.models()
+            target.key_source = "registered"
+        if save_key:
+            with self.history.db() as db:
+                db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (slot, protect(key)))
+            target.key_source = "saved"
         with self.lock:
             if obj.get("preview") is True:
                 self.pending = (nonce, target, ids)
@@ -194,7 +266,9 @@ class Session:
 
     @staticmethod
     def describe(target, nonce, ids):
-        return dict(connection=nonce, models=ids, running=[m for m in ids if m in target.running],
+        pair = getattr(target, "pair_key", "")
+        pair_id = hashlib.sha256(("StrataPair-ID:" + pair).encode()).hexdigest()[:12].upper() if pair else ""
+        return dict(connection=nonce, pairId=pair_id, keySource=getattr(target,"key_source","none"), models=ids, running=[m for m in ids if m in target.running],
                     control=target.control, paired=bool(target.pair_key), remote=target.remote,
                     protocol="builtin" if getattr(target,"native",False) else target.protocol,
                     url=target.url, registered=target.registered,
@@ -219,7 +293,8 @@ class Session:
             nonce,target,ids=self.resolve({"connection":connection})
             if getattr(target,"native",False) or self.history.preferences().get("tuning",TUNING)["startupRoute"]=="off":
                 return self.route_choices()
-            if model and model not in ids and model not in target.installed:
+            available = target.snapshot[1]["available"] if target.protocol == "strata" and target.snapshot else ()
+            if model and model not in ids and model not in target.installed and model not in available:
                 raise ValueError("一覧にないモデルです。")
             book=self.route_choices()
             place="remote" if target.remote else "local"
@@ -333,8 +408,12 @@ class Session:
                     self.resolve(obj)
                     if self.busy():
                         raise ValueError("処理が終わってからモデルを操作してください。")
-                result = manage(target, self.history, obj)
-                if op not in ("load","unload","list"):
+                # Read the serving API alone while waiting for a desktop load.
+                if op == "serving" and target.protocol == "strata" and target.remote:
+                    result = {}
+                else:
+                    result = manage(target, self.history, obj)
+                if op not in ("load","unload","list","serving"):
                     return {**self.describe(target,nonce,ids), **result}
                 ids = list(target.instances) if target.protocol == "lmstudio" else target.models()
             with self.lock:
@@ -582,6 +661,7 @@ class Handler(BaseHTTPRequestHandler):
             from core.config import metadata
             pic = db.get("picture")
             return self.send(dict(version=metadata("manifest.json")["version"],settings=db.preferences(), selection=s.current(), connectionApi=2,
+                remoteDefault=db.get("remoteDefault") or "",
                 routeChoices=s.route_choices(),desktop=getattr(self.server,"desktop",False),previous=json.loads(db.get("lastRoute") or "null"),
                 uptimeMs=(time.monotonic_ns()-s.started_ns)//1_000_000,
                 picture=base64.b64encode(pic).decode() if pic else "",
@@ -620,6 +700,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(s.remember_choice(obj.get("connection"),obj.get("model","")))
         if path == "/api/resume":
             return self.send(s.resume_route())
+        if path == "/api/reveal-key":
+            return self.send(s.reveal_key(obj))
+        if path == "/api/forget-key":
+            s.forget_key(obj)
+            return self.send({})
+        if path == "/api/strata-address":
+            from optional.strata_switch.registered import remote_address
+            address = remote_address()
+            return self.send(dict(url=address))
         if path == "/api/connect":
             with s.control_lock:
                 return self.send(s.connect(obj))
