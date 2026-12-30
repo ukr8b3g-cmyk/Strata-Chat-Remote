@@ -401,7 +401,7 @@ class Standard(unittest.TestCase):
         from core import standalone as native
         from urllib.error import URLError, HTTPError
         import io, hashlib, ssl, socket
-        with TemporaryDirectory() as d,patch.object(native,"ROOT",Path(d)):
+        with TemporaryDirectory() as d,patch.object(native,"ROOT",Path(d).resolve()):
             dest=Path(d)/'voice.gguf'
             url='https://huggingface.co/test/voice.gguf'
             spec=dict(size=6,file=dest.name,url=url,sha=hashlib.sha256(b'abcdef').hexdigest())
@@ -445,7 +445,7 @@ class Standard(unittest.TestCase):
     def test_local_download_safety(self):
         from core import standalone as native
         import io
-        with TemporaryDirectory() as d,patch.object(native,"ROOT",Path(d)):
+        with TemporaryDirectory() as d,patch.object(native,"ROOT",Path(d).resolve()):
             target=Path(d)/"model.gguf"
             url="https://huggingface.co/owner/repo/resolve/main/model.gguf"
             spec={"size":4,"file":target.name,"sha":__import__("hashlib").sha256(b"GGUF").hexdigest(),"url":url}
